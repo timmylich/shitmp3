@@ -1,0 +1,61 @@
+# Push a tag like v1.0.0 (matching versionName in app/build.gradle.kts) to build a signed APK and publish a GitHub Release.
+# Needs repository secrets: KEYSTORE_BASE64 (base64 of the .jks), KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Tag matches versionName
+        run: |
+          v=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          code=$(grep -oP 'versionCode = \K\d+' app/build.gradle.kts)
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::versionName $v does not match tag $GITHUB_REF_NAME"; exit 1; }
+          echo "CODE=$code" >> "$GITHUB_ENV"
+
+      - name: Signing key from secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::Add the KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD secrets (see CONTRIBUTING.md)"; exit 1; }
+          echo "$KEYSTORE_BASE64" | base64 -d > release.jks
+          printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
+
+      - name: Tests and signed release build
+        run: chmod +x gradlew && ./gradlew testDebugUnitTest assembleRelease
+
+      - name: Collect files
+        run: |
+          mkdir out
+          cp app/build/outputs/apk/release/app-release.apk "out/ShitMP3-$GITHUB_REF_NAME.apk"
+          (cd out && sha256sum *.apk > SHA256SUMS.txt)
+          # Release text: the store changelog for this versionCode, if there is one.
+          f="fastlane/metadata/android/en-US/changelogs/$CODE.txt"
+          { [ -f "$f" ] && cat "$f"; echo; } > notes.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          body_path: notes.md
+          generate_release_notes: true
+
+      - name: Remove the key
+        if: always()
+        run: rm -f release.jks keystore.properties

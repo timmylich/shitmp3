@@ -1,0 +1,1 @@
+First release: library from Music/, playlists, YouTube/SoundCloud/VK/Spotify downloads, karaoke lyrics, equalizer, Slowed × Reverb, trimming, sleep timer, widget, Android Auto, 8 languages.

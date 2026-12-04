@@ -1,0 +1,9 @@
+<resources>
+  <style name="Theme.App" parent="android:Theme.Material.NoActionBar">
+    <item name="android:windowBackground">#0E0E12</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+    <!-- The UI is dark already; MIUI/OEM force-dark must not invert it. -->
+    <item name="android:forceDarkAllowed">false</item>
+  </style>
+</resources>

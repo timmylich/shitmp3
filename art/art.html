@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<!-- Promo art for README, GitHub Pages and stores. Rendered to PNG by render.py: art.html?lang=ru|en&view=banner|feature|store -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #07070c; color: #fff; font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  #stage { position: relative; overflow: hidden; }
+  .blob { position: absolute; border-radius: 50%; filter: blur(var(--b, 120px)); opacity: .75; }
+  .grain { position: absolute; inset: 0; opacity: .09; mix-blend-mode: overlay; pointer-events: none;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+  .glass { position: absolute; border-radius: 44px; background: linear-gradient(160deg, rgba(255,255,255,.14), rgba(255,255,255,.04));
+    border: 1.5px solid rgba(255,255,255,.16); backdrop-filter: blur(40px) saturate(160%);
+    box-shadow: 0 40px 120px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.25); }
+  .h { font-weight: 800; letter-spacing: -.035em; line-height: .98; }
+  .accent { background: linear-gradient(90deg, #ffb36b, #ff5e7e 45%, #b36bff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .dim { color: rgba(255,255,255,.62); }
+  .cover { border-radius: 30px; position: relative; overflow: hidden; }
+  .cover::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 30% 25%, rgba(255,255,255,.35), transparent 40%); }
+  .pill { display: inline-flex; align-items: center; gap: 14px; padding: 14px 26px; border-radius: 999px; background: rgba(255,255,255,.1);
+    border: 1.5px solid rgba(255,255,255,.14); font-weight: 650; }
+  .dot { width: 16px; height: 16px; border-radius: 50%; display: inline-block; }
+  svg.i { fill: #fff; display: block; }
+  .bar { position: absolute; bottom: 0; border-radius: 99px; }
+  .slider { position: relative; height: 14px; border-radius: 99px; background: rgba(255,255,255,.16); }
+  .slider > b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: linear-gradient(90deg, #ff9a5a, #ff4f8b); }
+  .slider > i { position: absolute; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+  .chip { padding: 12px 24px; border-radius: 999px; background: rgba(255,255,255,.1); font-weight: 650; }
+  .chip.on { background: linear-gradient(90deg, #ff8a4c, #ff4f8b); }
+  .feature { display: flex; align-items: center; gap: 22px; }
+  .feature .ic { width: 66px; height: 66px; border-radius: 20px; display: grid; place-items: center; flex: none;
+    background: linear-gradient(145deg, rgba(255,255,255,.18), rgba(255,255,255,.05)); border: 1.5px solid rgba(255,255,255,.16); }
+  .karaoke span { background: linear-gradient(90deg, #fff var(--p), rgba(255,255,255,.35) var(--p)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+const q = new URLSearchParams(location.search);
+const LANG = q.get('lang') || 'ru', VIEW = q.get('view') || 'banner';
+const T = {
+  ru: {
+    tagline: 'Музыкальный плеер<br>с характером',
+    sub: 'Бесплатно · без рекламы · открытый код',
+    f: ['Slowed × Reverb и эффекты', 'Скачивание с YouTube, Spotify, SoundCloud и VK', 'Обрезка и полное редактирование треков', 'Караоке-тексты находятся сами', 'Кастомизация всего: цвета, фоны, иконки', 'Таймер сна, A-B повтор, виджет, Android Auto'],
+    s1: ['Твой плеер.', 'Твоя музыка.'], s1s: 'Живой фон из обложки, караоке и ничего лишнего',
+    s2: ['Slowed × Reverb', 'в одно касание'], s2s: 'Для трека, для подборки или для всего плеера',
+    s3: ['Скачивай', 'откуда угодно'], s3s: 'YouTube, Spotify, SoundCloud, VK и сотни сайтов',
+    s4: ['Режь и правь', 'как хочешь'], s4s: 'Обрезка с картой громкости, теги, обложки, копии',
+    s5: ['Тексты поют', 'вместе с тобой'], s5s: 'Синхронные тексты находятся сами',
+    s6: ['Всё под', 'твой вкус'], s6s: 'Цвета, градиенты, иконки и 8 языков',
+    title: 'Ночная трасса', artist: 'Неоновый берег', speed: 'Скорость', reverb: 'Реверб', deep: 'Глубокий',
+    dl: 'Загрузка', conv: 'Конвертация в mp3…', done: 'Готово', search: 'Поиск или ссылка',
+    trim: 'Обрезка', start: 'Начало', end: 'Конец', saveTrim: 'Сохранить обрезку', saveCopy: 'Сохранить копию',
+    tName: 'Название', tArtist: 'Исполнитель', tAlbum: 'Альбом', album: 'Огни после полуночи',
+    lyr: [['Мы едем сквозь неон', 1], ['И город спит под нами', .62], ['Включи погромче звук', 0], ['Пусть ночь не кончится', 0]],
+    extras: ['Таймер сна', 'Повтор A-B', 'Эквалайзер', 'Виджет', 'Android Auto', 'Визуализатор'],
+    accent: 'Акцент', bg: 'Фон', icons: 'Иконка', langs: 'Русский · English · Српски · Srpski · Deutsch · Français · Українська · Polski',
+  },
+  en: {
+    tagline: 'A music player<br>with attitude',
+    sub: 'Free · no ads · open source',
+    f: ['Slowed × Reverb and effects', 'Downloads from YouTube, Spotify, SoundCloud and VK', 'Trimming and full track editing', 'Karaoke lyrics found for you', 'Customise everything: colours, backgrounds, icons', 'Sleep timer, A-B loop, widget, Android Auto'],
+    s1: ['Your player.', 'Your music.'], s1s: 'A living backdrop from the cover, karaoke and nothing extra',
+    s2: ['Slowed × Reverb', 'in one tap'], s2s: 'For a track, a selection or the whole player',
+    s3: ['Download', 'from anywhere'], s3s: 'YouTube, Spotify, SoundCloud, VK and hundreds of sites',
+    s4: ['Cut and edit', 'your way'], s4s: 'Trim with a loudness map, tags, covers, copies',
+    s5: ['Lyrics that', 'sing along'], s5s: 'Synced lyrics are found automatically',
+    s6: ['Made to', 'your taste'], s6s: 'Colours, gradients, icons and 8 languages',
+    title: 'Night Highway', artist: 'Neon Shore', speed: 'Speed', reverb: 'Reverb', deep: 'Deep',
+    dl: 'Downloading', conv: 'Converting to mp3…', done: 'Done', search: 'Search or link',
+    trim: 'Trim', start: 'Start', end: 'End', saveTrim: 'Save trim', saveCopy: 'Save copy',
+    tName: 'Title', tArtist: 'Artist', tAlbum: 'Album', album: 'Lights After Midnight',
+    lyr: [['We ride through neon light', 1], ['The city sleeps below us', .62], ['Turn the volume up', 0], ['Let the night go on', 0]],
+    extras: ['Sleep timer', 'A-B loop', 'Equalizer', 'Widget', 'Android Auto', 'Visualizer'],
+    accent: 'Accent', bg: 'Background', icons: 'Icon', langs: 'Русский · English · Српски · Srpski · Deutsch · Français · Українська · Polski',
+  },
+}[LANG];
+
+const ICON = {
+  play: 'M8 5v14l11-7z', pause: 'M6 19h4V5H6v14zm8-14v14h4V5h-4z', next: 'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z', prev: 'M6 6h2v12H6zm3.5 6l8.5 6V6z',
+  shuffle: 'M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z',
+  slow: 'M13.05 9.79L10 7.5v9l3.05-2.29L16 12zM11 4.07V2.05c-2.01.2-3.84 1-5.32 2.21L7.1 5.69A7.94 7.94 0 0111 4.07zM5.69 7.1L4.26 5.68A9.95 9.95 0 002.05 11h2.02c.18-1.46.76-2.79 1.62-3.9zM4.07 13H2.05c.2 2.01 1 3.84 2.21 5.32l1.43-1.43A7.87 7.87 0 014.07 13zm1.61 6.74A9.98 9.98 0 0011 21.95v-2.02a7.94 7.94 0 01-3.9-1.62l-1.42 1.43zM22 12c0 5.16-3.92 9.42-8.95 9.95v-2.02C16.97 19.41 20 16.05 20 12s-3.03-7.41-6.95-7.93V2.05C18.08 2.58 22 6.84 22 12z',
+  wave: 'M7 18h2V6H7v12zm4 4h2V2h-2v20zm-8-8h2v-4H3v4zm12 4h2V6h-2v12zm4-8v4h2v-4h-2z',
+  down: 'M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z',
+  cut: 'M9.64 7.64c.23-.5.36-1.05.36-1.64 0-2.21-1.79-4-4-4S2 3.79 2 6s1.79 4 4 4c.59 0 1.14-.13 1.64-.36L10 12l-2.36 2.36C7.14 14.13 6.59 14 6 14c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4c0-.59-.13-1.14-.36-1.64L12 14l7 7h3v-1L9.64 7.64zM6 8a2 2 0 110-4 2 2 0 010 4zm0 12a2 2 0 110-4 2 2 0 010 4zm6-7.5a.5.5 0 110-1 .5.5 0 010 1zM19 3l-6 6 2 2 7-7V3z',
+  quote: 'M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z',
+  palette: 'M12 3a9 9 0 000 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3-4a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm5 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3 4a1.5 1.5 0 110-3 1.5 1.5 0 010 3z',
+  moon: 'M12.34 2.02C6.59 1.82 2 6.42 2 12c0 5.52 4.48 10 10 10 3.71 0 6.93-2.02 8.66-5.02-7.51-.25-12.09-8.43-8.32-14.96z',
+  loop: 'M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0020 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 004 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z',
+  eq: 'M10 20h4V4h-4v16zm-6 0h4v-8H4v8zM16 9v11h4V9h-4z',
+  widget: 'M13 13v8h8v-8h-8zM3 21h8v-8H3v8zM3 3v8h8V3H3zm13.66-1.31L11 7.34 16.66 13l5.66-5.66-5.66-5.65z',
+  car: 'M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm11 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zM5 11l1.5-4.5h11L19 11H5z',
+  vis: 'M3 13h2v-2H3v2zm4 4h2V7H7v10zm4 4h2V3h-2v18zm4-4h2V7h-2v10zm4-6v2h2v-2h-2z',
+  edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
+  search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
+  check: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
+};
+const svg = (n, s, c = '#fff') => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" style="fill:${c}"><path d="${ICON[n]}"/></svg>`;
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const loud = n => Array.from({ length: n }, (_, i) => { const x = i / n; const song = .35 + .35 * Math.sin(x * 9.5) ** 2 + (x > .42 && x < .62 ? .3 : 0) + (x > .78 && x < .9 ? .25 : 0); return Math.min(1, song * (.75 + .35 * rnd())); });
+
+/* Abstract covers: no real artwork, just colour. */
+const COVERS = [
+  'radial-gradient(circle at 70% 75%, #ff2d75, transparent 55%), radial-gradient(circle at 20% 20%, #ffb15a, transparent 60%), linear-gradient(135deg, #3b0b5c, #120624)',
+  'radial-gradient(circle at 30% 70%, #00c6ff, transparent 55%), radial-gradient(circle at 80% 20%, #7c3cff, transparent 60%), linear-gradient(135deg, #061a3a, #050816)',
+  'radial-gradient(circle at 75% 30%, #ffe45a, transparent 50%), radial-gradient(circle at 25% 80%, #ff5e3a, transparent 60%), linear-gradient(135deg, #5a1408, #1b0703)',
+  'radial-gradient(circle at 40% 30%, #3dffb5, transparent 50%), radial-gradient(circle at 80% 85%, #1e7bff, transparent 60%), linear-gradient(135deg, #04302a, #021212)',
+];
+const cover = (i, size, r = 30) => `<div class="cover" style="width:${size}px;height:${size}px;border-radius:${r}px;background:${COVERS[i]}"></div>`;
+
+/* ---------- UI scenes ---------- */
+function player(w) {
+  const k = w / 760, bars = loud(64);
+  return `<div class="glass" style="width:${w}px;padding:${46 * k}px;border-radius:${56 * k}px">
+    <div style="position:relative">${cover(0, w - 92 * k, 34 * k)}
+      <div style="position:absolute;left:${24 * k}px;right:${24 * k}px;bottom:${22 * k}px;height:${150 * k}px">
+        ${loud(28).map((v, i) => `<div class="bar" style="left:${i * 100 / 28 + .9}%;width:${100 / 28 - 1.8}%;height:${(.15 + .85 * v) * 100}%;background:rgba(255,255,255,.85)"></div>`).join('')}
+      </div>
+    </div>
+    <div style="margin-top:${38 * k}px;font-size:${46 * k}px;font-weight:750">${T.title}</div>
+    <div class="dim" style="font-size:${36 * k}px;margin-top:${4 * k}px">${T.artist}</div>
+    <div style="font-size:${24 * k}px;color:#ffb07a;font-weight:650;margin-top:${10 * k}px">slowed ×0.80 · reverb 35%</div>
+    <div style="position:relative;height:${74 * k}px;margin-top:${30 * k}px">
+      ${bars.map((v, i) => `<div class="bar" style="left:${i * 100 / 64 + .3}%;width:${100 / 64 - .6}%;height:${(.12 + .88 * v) * 100}%;background:${i < 26 ? '#fff' : 'rgba(255,255,255,.3)'}"></div>`).join('')}
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:${22 * k}px;margin-top:${10 * k}px" class="dim"><span>1:24</span><span>-2:07</span></div>
+    <div style="display:flex;justify-content:space-around;align-items:center;margin-top:${26 * k}px">${svg('prev', 70 * k)}${svg('pause', 104 * k)}${svg('next', 70 * k)}</div>
+    <div style="display:flex;justify-content:space-around;margin-top:${34 * k}px;opacity:.75">${['shuffle', 'quote', 'slow', 'eq', 'moon'].map(n => svg(n, 40 * k, n === 'slow' ? '#ffb07a' : '#fff')).join('')}</div>
+  </div>`;
+}
+
+function effects(w) {
+  const k = w / 700;
+  return `<div class="glass" style="width:${w}px;padding:${48 * k}px;border-radius:${50 * k}px">
+    <div style="display:flex;align-items:center;gap:${24 * k}px">
+      <div style="width:${150 * k}px;height:${150 * k}px;border-radius:50%;flex:none;background:repeating-radial-gradient(circle,#151515 0 ${3 * k}px,#222 ${3 * k}px ${6 * k}px);display:grid;place-items:center;box-shadow:0 20px 50px rgba(0,0,0,.6)">
+        <div style="width:${58 * k}px;height:${58 * k}px;border-radius:50%;background:${COVERS[0]}"></div></div>
+      <div><div style="font-size:${48 * k}px;font-weight:800">Slowed × Reverb</div><div class="dim" style="font-size:${26 * k}px">${T.title} — ${T.artist}</div></div>
+    </div>
+    ${[[T.speed, '×0.80', 38], [T.reverb, '35%', 35]].map(([n, v, p]) => `
+      <div style="display:flex;justify-content:space-between;font-size:${32 * k}px;margin-top:${44 * k}px"><b style="font-weight:650">${n}</b><span class="dim">${v}</span></div>
+      <div class="slider" style="margin-top:${22 * k}px;height:${14 * k}px"><b style="width:${p}%"></b><i style="left:${p}%;width:${46 * k}px;height:${46 * k}px;margin:${-23 * k}px 0 0 ${-23 * k}px"></i></div>`).join('')}
+    <div style="display:flex;gap:${14 * k}px;margin-top:${44 * k}px;font-size:${26 * k}px">${['Slowed', T.deep, 'Nightcore'].map((c, i) => `<span class="chip${i ? '' : ' on'}" style="padding:${12 * k}px ${26 * k}px">${c}</span>`).join('')}</div>
+  </div>`;
+}
+
+function downloads(w) {
+  const k = w / 700;
+  const src = [['YouTube', '#ff3b3b'], ['Spotify', '#1ed760'], ['SoundCloud', '#ff7a1a'], ['VK', '#3b8cff']];
+  const job = (i, t, a, st, p) => `<div style="display:flex;gap:${22 * k}px;align-items:center;margin-top:${30 * k}px">${cover(i, 96 * k, 18 * k)}
+      <div style="flex:1"><div style="font-size:${30 * k}px;font-weight:650">${t}</div><div class="dim" style="font-size:${23 * k}px">${a} · ${st}</div>
+      <div class="slider" style="height:${9 * k}px;margin-top:${12 * k}px"><b style="width:${p}%"></b></div></div>
+      ${p === 100 ? svg('check', 46 * k, '#3dffb5') : svg('down', 46 * k, '#ffb07a')}</div>`;
+  return `<div class="glass" style="width:${w}px;padding:${44 * k}px;border-radius:${50 * k}px">
+    <div style="display:flex;align-items:center;gap:${18 * k}px;padding:${20 * k}px ${26 * k}px;border-radius:${22 * k}px;background:rgba(255,255,255,.1);font-size:${28 * k}px" class="dim">${svg('search', 36 * k, 'rgba(255,255,255,.6)')}${T.search}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:${12 * k}px;margin-top:${26 * k}px;font-size:${25 * k}px">${src.map(([n, c]) => `<span class="pill" style="padding:${12 * k}px ${22 * k}px;gap:${12 * k}px"><i class="dot" style="background:${c};width:${15 * k}px;height:${15 * k}px"></i>${n}</span>`).join('')}</div>
+    ${job(1, 'Afterglow', 'Lumen', T.done, 100)}${job(2, 'Golden Hour Tape', 'Sunset Club', T.dl + ' 64%', 64)}${job(3, 'Deep Water', 'Mareva', T.conv, 30)}
+  </div>`;
+}
+
+function trim(w) {
+  const k = w / 700, bars = loud(70);
+  return `<div class="glass" style="width:${w}px;padding:${44 * k}px;border-radius:${50 * k}px">
+    <div style="display:flex;align-items:center;gap:${16 * k}px;font-size:${40 * k}px;font-weight:800">${svg('cut', 44 * k, '#ffb07a')}${T.trim}</div>
+    <div style="position:relative;height:${150 * k}px;margin-top:${30 * k}px">
+      ${bars.map((v, i) => { const on = i >= 24 && i <= 52; return `<div class="bar" style="bottom:auto;top:${(1 - (.1 + .9 * v)) * 50}%;left:${i * 100 / 70 + .25}%;width:${100 / 70 - .5}%;height:${(.1 + .9 * v) * 100}%;background:${on ? 'linear-gradient(#ffb36b,#ff4f8b)' : 'rgba(255,255,255,.22)'}"></div>`; }).join('')}
+      ${[24, 52.6].map(p => `<div style="position:absolute;left:${p * 100 / 70}%;top:${-12 * k}px;bottom:${-12 * k}px;width:${6 * k}px;margin-left:${-3 * k}px;border-radius:9px;background:#fff;box-shadow:0 0 20px #ff4f8b"></div>`).join('')}
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:${26 * k}px;margin-top:${22 * k}px;font-weight:650"><span>${T.start} 1:02</span><span>${T.end} 2:16</span></div>
+    <div style="display:flex;gap:${16 * k}px;margin-top:${32 * k}px;font-size:${26 * k}px">
+      <span class="chip on" style="flex:1;text-align:center;padding:${18 * k}px">${T.saveTrim}</span><span class="chip" style="flex:1;text-align:center;padding:${18 * k}px">${T.saveCopy}</span></div>
+  </div>`;
+}
+
+function editor(w) {
+  const k = w / 700;
+  const f = (l, v) => `<div style="margin-top:${20 * k}px;padding:${18 * k}px ${24 * k}px;border-radius:${20 * k}px;background:rgba(255,255,255,.09)"><div class="dim" style="font-size:${20 * k}px">${l}</div><div style="font-size:${30 * k}px;font-weight:600">${v}</div></div>`;
+  return `<div class="glass" style="width:${w}px;padding:${44 * k}px;border-radius:${50 * k}px">
+    <div style="display:flex;gap:${28 * k}px;align-items:center">${cover(3, 170 * k, 24 * k)}
+      <div style="font-size:${38 * k}px;font-weight:800;display:flex;gap:${14 * k}px;align-items:center">${svg('edit', 40 * k, '#ffb07a')}ID3</div></div>
+    ${f(T.tName, T.title)}${f(T.tArtist, T.artist)}${f(T.tAlbum, T.album)}
+  </div>`;
+}
+
+function lyrics(w) {
+  const k = w / 700;
+  return `<div class="glass karaoke" style="width:${w}px;padding:${54 * k}px ${50 * k}px;border-radius:${50 * k}px">
+    ${T.lyr.map(([l, p], i) => `<div style="font-size:${(i === 1 ? 50 : 43) * k}px;font-weight:800;line-height:1.15;margin:${18 * k}px 0;filter:blur(${i > 1 ? (i - 1) * 1.6 : 0}px);opacity:${i === 0 ? .55 : 1}"><span style="--p:${p * 100}%">${l}</span></div>`).join('')}
+    <div class="dim" style="font-size:${24 * k}px;margin-top:${30 * k}px">LRC · LRCLIB</div>
+  </div>`;
+}
+
+function custom(w) {
+  const k = w / 700;
+  const acc = ['#ff3b30', '#ff7a3d', '#ffcc00', '#34c759', '#00c7be', '#0a84ff', '#7c3cff', '#ff2d75'];
+  const grads = [COVERS[0], COVERS[1], COVERS[2], COVERS[3]];
+  const icons = ['warm', 'ocean', 'violet', 'mint', 'night', 'sun'];
+  return `<div class="glass" style="width:${w}px;padding:${44 * k}px;border-radius:${50 * k}px">
+    <div style="font-size:${28 * k}px;font-weight:650">${T.accent}</div>
+    <div style="display:flex;justify-content:space-between;margin-top:${18 * k}px">${acc.map((c, i) => `<div style="width:${58 * k}px;height:${58 * k}px;border-radius:50%;background:${c};${i === 1 ? `outline:${5 * k}px solid #fff;outline-offset:${4 * k}px` : ''}"></div>`).join('')}</div>
+    <div style="font-size:${28 * k}px;font-weight:650;margin-top:${34 * k}px">${T.bg}</div>
+    <div style="display:flex;gap:${16 * k}px;margin-top:${18 * k}px">${grads.map((g, i) => `<div style="flex:1;height:${110 * k}px;border-radius:${24 * k}px;background:${g};${i === 0 ? `outline:${5 * k}px solid #fff;outline-offset:${4 * k}px` : ''}"></div>`).join('')}</div>
+    <div style="font-size:${28 * k}px;font-weight:650;margin-top:${34 * k}px">${T.icons}</div>
+    <div style="display:flex;justify-content:space-between;margin-top:${18 * k}px">${icons.map(n => `<img src="../app/src/main/res/drawable-nodpi/icon_preview_${n}.png" style="width:${88 * k}px;height:${88 * k}px;border-radius:${24 * k}px">`).join('')}</div>
+  </div>`;
+}
+
+function extras(w, cols = 3) {
+  const k = w / 700;
+  const ic = ['moon', 'loop', 'eq', 'widget', 'car', 'vis'];
+  return `<div style="width:${w}px;display:grid;grid-template-columns:repeat(${cols},1fr);gap:${18 * k}px">${T.extras.map((e, i) => `
+    <div class="glass" style="position:relative;padding:${30 * k}px ${16 * k}px;border-radius:${32 * k}px;text-align:center">
+      <div style="display:grid;place-items:center">${svg(ic[i], 60 * k, '#ffb07a')}</div><div style="font-size:${25 * k}px;font-weight:650;margin-top:${14 * k}px">${e}</div></div>`).join('')}</div>`;
+}
+
+/* ---------- layout helpers ---------- */
+const stage = document.getElementById('stage');
+function size(w, h) { stage.style.width = w + 'px'; stage.style.height = h + 'px'; document.body.style.width = w + 'px'; document.body.style.height = h + 'px'; }
+function blob(x, y, r, c, b = 140) { return `<div class="blob" style="left:${x - r}px;top:${y - r}px;width:${2 * r}px;height:${2 * r}px;background:${c};--b:${b}px"></div>`; }
+function at(x, y, html, rot = 0, extra = '') { return `<div style="position:absolute;left:${x}px;top:${y}px;transform:rotate(${rot}deg);${extra}">${html}</div>`; }
+const fix = h => h.replaceAll('class="glass"', 'class="glass" style-pos').replaceAll('style-pos style="', 'style="position:relative;');
+const brand = (s) => `<div style="display:flex;align-items:center;gap:${s * .32}px"><img src="icon.png" style="width:${s}px;height:${s}px;filter:drop-shadow(0 ${s * .12}px ${s * .3}px rgba(255,90,90,.45))">
+  <div class="h" style="font-size:${s * .78}px">Shit <span class="accent">MP3</span></div></div>`;
+
+/* ---------- views ---------- */
+if (VIEW === 'banner') {
+  size(2400, 1260);
+  stage.innerHTML = blob(1750, 300, 520, '#ff5e3a') + blob(2150, 950, 480, '#7c3cff') + blob(1300, 1150, 420, '#ff2d75', 180) + blob(250, 100, 380, '#3b0b5c', 160) + blob(2300, 200, 300, '#00c6ff', 160)
+    + at(130, 150, brand(150))
+    + at(136, 360, `<div class="h" style="font-size:96px;width:1060px">${T.tagline}</div><div class="dim" style="font-size:40px;margin-top:26px">${T.sub}</div>`)
+    + at(136, 650, `<div style="display:grid;grid-template-columns:1fr 1fr;gap:34px 40px;width:1080px">${T.f.map((t, i) => `<div class="feature"><div class="ic">${svg(['slow', 'down', 'cut', 'quote', 'palette', 'moon'][i], 36, '#ffb07a')}</div><div style="font-size:31px;font-weight:600;line-height:1.2">${t}</div></div>`).join('')}</div>`)
+    + at(1290, 110, fix(effects(540)), -6, 'z-index:1')
+    + at(1700, 70, fix(player(590)), 4, 'z-index:3')
+    + at(1290, 720, fix(downloads(500)), -4, 'z-index:2')
+    + '<div class="grain"></div>';
+} else if (VIEW === 'hero') {
+  // Cards only, on a transparent background, for the site's hero.
+  size(1300, 1200);
+  document.documentElement.style.background = document.body.style.background = 'transparent';
+  stage.innerHTML = at(60, 90, fix(effects(560)), -6, 'z-index:1') + at(520, 40, fix(player(620)), 4, 'z-index:3') + at(80, 690, fix(downloads(520)), -4, 'z-index:2');
+} else if (VIEW === 'feature') {
+  size(1024, 500);
+  stage.innerHTML = blob(820, 120, 260, '#ff5e3a', 90) + blob(950, 460, 240, '#7c3cff', 90) + blob(80, 520, 220, '#ff2d75', 100)
+    + at(64, 84, brand(92)) + at(68, 222, `<div class="h" style="font-size:54px;width:560px">${T.tagline}</div><div class="dim" style="font-size:22px;margin-top:16px">${T.sub}</div>`)
+    + at(660, 40, fix(player(300)), 5)
+    + '<div class="grain"></div>';
+} else if (VIEW === 'store') {
+  // Six 1080×1920 phone screenshots side by side; one continuous backdrop, cut into pieces by render.py.
+  const W = 1080, H = 1920;
+  size(W * 6, H);
+  let html = blob(600, 300, 620, '#ff5e3a') + blob(1700, 1500, 640, '#ff2d75') + blob(2700, 400, 600, '#7c3cff') + blob(3700, 1600, 640, '#00c6ff')
+    + blob(4600, 350, 620, '#3b5bff') + blob(5900, 1450, 680, '#7c3cff') + blob(6300, 300, 400, '#ff2d75');
+  // A thin glowing wave runs through all six pieces and ties them together.
+  const pts = Array.from({ length: 200 }, (_, i) => { const x = i * W * 6 / 199; return `${x},${H - 260 + Math.sin(i / 7) * 70 + Math.sin(i / 2.3) * 18}`; }).join(' ');
+  html += `<svg style="position:absolute;left:0;top:0" width="${W * 6}" height="${H}"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#ffb36b"/><stop offset=".5" stop-color="#ff4f8b"/><stop offset="1" stop-color="#b36bff"/></linearGradient></defs>
+    <polyline points="${pts}" fill="none" stroke="url(#g)" stroke-width="6" stroke-linecap="round" opacity=".8" style="filter:drop-shadow(0 0 14px #ff4f8b)"/></svg>`;
+  const head = (i, t, s) => at(i * W + 90, 150, `<div class="h" style="font-size:112px;width:900px">${t[0]}<br><span class="accent">${t[1]}</span></div><div class="dim" style="font-size:42px;margin-top:34px;width:880px;line-height:1.25">${s}</div>`);
+  html += head(0, T.s1, T.s1s) + at(0 * W + 190, 600, fix(player(700)), -2)
+    + head(1, T.s2, T.s2s) + at(1 * W + 110, 760, fix(effects(860)), 2)
+    + head(2, T.s3, T.s3s) + at(2 * W + 110, 700, fix(downloads(860)), -2)
+    + head(3, T.s4, T.s4s) + at(3 * W + 110, 640, fix(trim(860)), 2) + at(3 * W + 170, 1210, fix(editor(760)), -2)
+    + head(4, T.s5, T.s5s) + at(4 * W + 90, 640, fix(lyrics(900)), -2)
+    + head(5, T.s6, T.s6s) + at(5 * W + 110, 590, fix(custom(860)), 2) + at(5 * W + 110, 1350, extras(860));
+  html += at(5 * W + 90, H - 110, `<div class="dim" style="font-size:30px">${T.langs}</div>`);
+  stage.innerHTML = html + '<div class="grain"></div>';
+}
+</script>
+</body>
+</html>

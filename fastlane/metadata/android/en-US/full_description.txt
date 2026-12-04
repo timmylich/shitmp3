@@ -1,0 +1,16 @@
+Shit MP3 is a free, open-source music player for Android. No ads, no analytics, no trackers.
+
+<ul>
+<li><b>Slowed × Reverb</b> per track, for selected tracks or the whole player, applied live without rewriting files</li>
+<li><b>Downloads</b> from YouTube, SoundCloud, VK videos and hundreds of sites via yt-dlp, whole playlists included; Spotify tracks, albums and playlists are matched on YouTube</li>
+<li><b>Trimming</b> with a loudness map; keep the original or save the part as a new file and set it as your ringtone</li>
+<li><b>Full editing</b>: title, artist, album, genre, year, cover and lyrics</li>
+<li><b>Karaoke lyrics</b>: synced lyrics are found on LRCLIB automatically</li>
+<li><b>Made for listening</b>: sleep timer, A-B loop, smooth transitions, loudness levelling, visualizer, equalizer</li>
+<li><b>Library</b> from your Music folder: artists, albums, smart lists, playlists, M3U import and export, backup and restore</li>
+<li><b>Customisation</b>: accent colours, gradients and backgrounds, 6 app icons, a home-screen shortcut with your own name</li>
+<li>Notification controls, home-screen widget and Android Auto</li>
+<li>8 languages: Russian, English, Serbian (Cyrillic and Latin), German, French, Ukrainian, Polish</li>
+</ul>
+
+Only download what you have the rights to.

@@ -1,0 +1,21 @@
+# Gradle / Android Studio
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+
+# Signing (never commit keys or their passwords)
+*.jks
+*.keystore
+keystore.properties
+
+# Local caches of the app tooling
+.claude/
+
+# Temporary render output
+art/_store-*.png
+art/_banner-*.png
+dist/

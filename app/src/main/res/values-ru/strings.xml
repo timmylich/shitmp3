@@ -1,0 +1,6 @@
+<resources>
+  <string name="widget_description">Что играет, с кнопками «играть», «назад» и «вперёд»</string>
+  <string name="w_prev">Предыдущий</string>
+  <string name="w_play">Играть / пауза</string>
+  <string name="w_next">Следующий</string>
+</resources>

@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- Only for "set as ringtone"; the user grants it in system settings when they use it. -->
+  <uses-permission android:name="android.permission.WRITE_SETTINGS" xmlns:tools="http://schemas.android.com/tools" tools:ignore="ProtectedPermissions" />
+  <!-- Only for "restore from folder": reading copies the app no longer owns (after a reinstall). -->
+  <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+
+  <application
+    android:name=".App"
+    android:allowBackup="true"
+    android:extractNativeLibs="true"
+    android:icon="@mipmap/ic_launcher"
+    android:roundIcon="@mipmap/ic_launcher"
+    android:label="@string/app_name"
+    android:theme="@style/Theme.App">
+    <activity
+      android:name=".MainActivity"
+      android:exported="true"
+      android:launchMode="singleTask"
+      android:windowSoftInputMode="adjustResize">
+      <!-- "Share" a link from YouTube / VK / SoundCloud straight into the downloader. -->
+      <intent-filter>
+        <action android:name="android.intent.action.SEND" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="text/plain" />
+      </intent-filter>
+    </activity>
+    <!-- Launcher icon variants, switched in Settings: exactly one alias is enabled. -->
+    <activity-alias
+      android:name=".Icon_warm"
+      android:enabled="true"
+      android:exported="true"
+      android:icon="@mipmap/ic_launcher_warm"
+      android:roundIcon="@mipmap/ic_launcher_warm"
+      android:targetActivity=".MainActivity">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+      android:name=".Icon_ocean"
+      android:enabled="false"
+      android:exported="true"
+      android:icon="@mipmap/ic_launcher_ocean"
+      android:roundIcon="@mipmap/ic_launcher_ocean"
+      android:targetActivity=".MainActivity">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+      android:name=".Icon_violet"
+      android:enabled="false"
+      android:exported="true"
+      android:icon="@mipmap/ic_launcher_violet"
+      android:roundIcon="@mipmap/ic_launcher_violet"
+      android:targetActivity=".MainActivity">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+      android:name=".Icon_mint"
+      android:enabled="false"
+      android:exported="true"
+      android:icon="@mipmap/ic_launcher_mint"
+      android:roundIcon="@mipmap/ic_launcher_mint"
+      android:targetActivity=".MainActivity">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+      android:name=".Icon_night"
+      android:enabled="false"
+      android:exported="true"
+      android:icon="@mipmap/ic_launcher_night"
+      android:roundIcon="@mipmap/ic_launcher_night"
+      android:targetActivity=".MainActivity">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+      android:name=".Icon_sun"
+      android:enabled="false"
+      android:exported="true"
+      android:icon="@mipmap/ic_launcher_sun"
+      android:roundIcon="@mipmap/ic_launcher_sun"
+      android:targetActivity=".MainActivity">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <service
+      android:name=".media.PlaybackService"
+      android:exported="true"
+      android:foregroundServiceType="mediaPlayback">
+      <intent-filter>
+        <action android:name="androidx.media3.session.MediaSessionService" />
+        <action android:name="androidx.media3.session.MediaLibraryService" />
+        <action android:name="android.media.browse.MediaBrowserService" />
+      </intent-filter>
+    </service>
+    <!-- Home-screen player widget. -->
+    <receiver android:name=".media.WidgetProvider" android:exported="false" android:label="@string/app_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+    </receiver>
+    <!-- Android Auto: the app's library is browsable in the car. -->
+    <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+  </application>
+</manifest>
