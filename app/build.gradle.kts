@@ -63,7 +63,7 @@ dependencies {
   implementation("androidx.core:core-ktx:1.17.0")
   implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
   // Frosted (backdrop-blur) bottom bar.
-  implementation("dev.chrisbanes.haze:haze:1.6.10")
+  implementation("dev.chrisbanes.haze:haze:2.1.0")
   implementation("androidx.media3:media3-exoplayer:1.9.0")
   implementation("androidx.media3:media3-session:1.9.0")
   implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
