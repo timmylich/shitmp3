@@ -70,5 +70,5 @@ dependencies {
   implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
   testImplementation("junit:junit:4.13.2")
   // Android's org.json is a stub in JVM tests.
-  testImplementation("org.json:json:20240303")
+  testImplementation("org.json:json:20260814")
 }
