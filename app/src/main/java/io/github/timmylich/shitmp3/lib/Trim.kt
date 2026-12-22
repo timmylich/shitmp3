@@ -21,36 +21,38 @@ import java.nio.ByteBuffer
 
 /** MP3, AAC (M4A), Opus and Vorbis are cut without re-encoding; anything else (FLAC, WAV…) becomes AAC 256 kbit/s. */
 suspend fun saveTrimmedCopy(ctx: Context, t: Track, startMs: Long, endMs: Long): Track = withContext(Dispatchers.IO) {
+  require(startMs in 0..Long.MAX_VALUE / 1000 && (endMs == 0L || endMs > startMs && endMs <= Long.MAX_VALUE / 1000))
   val src = Uri.parse(t.uri)
-  val tmp = File(ctx.cacheDir, "trim-${System.nanoTime()}")
-  val ex = MediaExtractor()
+  val tmp = File.createTempFile("trim-", ".tmp", ctx.cacheDir)
   try {
-    ex.setDataSource(ctx, src, null)
-    val i = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
-      ?: error(tr("в файле нет звука"))
-    ex.selectTrack(i)
-    val fmt = ex.getTrackFormat(i)
-    val startUs = startMs * 1000
-    val endUs = if (endMs > 0) endMs * 1000 else Long.MAX_VALUE
-    ex.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-    val (ext, mime) = when (fmt.getString(MediaFormat.KEY_MIME)) {
-      MediaFormat.MIMETYPE_AUDIO_MPEG -> { writeMp3(ctx, src, ex, startUs, endUs, tmp); "mp3" to "audio/mpeg" }
-      MediaFormat.MIMETYPE_AUDIO_AAC -> { remux(ex, fmt, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4, startUs, endUs, tmp); "m4a" to "audio/mp4" }
-      MediaFormat.MIMETYPE_AUDIO_OPUS -> { remux(ex, fmt, MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG, startUs, endUs, tmp); "ogg" to "audio/ogg" }
-      MediaFormat.MIMETYPE_AUDIO_VORBIS -> { remux(ex, fmt, MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM, startUs, endUs, tmp); "webm" to "audio/webm" }
-      else -> { reencode(ex, fmt, startUs, endUs, tmp); "m4a" to "audio/mp4" }
-    }
-    val base = sourceName(ctx, src, t).substringBeforeLast('.').replace(Regex("""\s\(\d+\)$"""), "")
-    val (name, n) = freeName(ctx, base, ext)
-    val uri = copyToMusic(ctx, name, mime) { tmp.inputStream() }
-    val lrc = Regex("""^\[\d+:\d{2}""", RegexOption.MULTILINE).containsMatchIn(t.lyrics)
-    readTrack(ctx, uri, name).copy(
-      title = "${t.title} ($n)", artist = t.artist, album = t.album, genre = t.genre, year = t.year, cover = t.cover,
-      // Timed lyrics would be off by the cut; plain text still fits.
-      lyrics = if (lrc) "" else t.lyrics, speed = t.speed, reverb = t.reverb, source = t.source, copied = true,
-    )
+    val ex = MediaExtractor()
+    try {
+      ex.setDataSource(ctx, src, null)
+      val i = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+        ?: error(tr("в файле нет звука"))
+      ex.selectTrack(i)
+      val fmt = ex.getTrackFormat(i)
+      val startUs = startMs * 1000
+      val endUs = if (endMs > 0) endMs * 1000 else Long.MAX_VALUE
+      ex.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+      val (ext, mime) = when (fmt.getString(MediaFormat.KEY_MIME)) {
+        MediaFormat.MIMETYPE_AUDIO_MPEG -> { writeMp3(ctx, src, ex, startUs, endUs, tmp); "mp3" to "audio/mpeg" }
+        MediaFormat.MIMETYPE_AUDIO_AAC -> { remux(ex, fmt, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4, startUs, endUs, tmp); "m4a" to "audio/mp4" }
+        MediaFormat.MIMETYPE_AUDIO_OPUS -> { remux(ex, fmt, MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG, startUs, endUs, tmp); "ogg" to "audio/ogg" }
+        MediaFormat.MIMETYPE_AUDIO_VORBIS -> { remux(ex, fmt, MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM, startUs, endUs, tmp); "webm" to "audio/webm" }
+        else -> { reencode(ex, fmt, startUs, endUs, tmp); "m4a" to "audio/mp4" }
+      }
+      val base = sourceName(ctx, src, t).substringBeforeLast('.').replace(Regex("""\s\(\d+\)$"""), "")
+      val (name, n) = freeName(ctx, base, ext)
+      val trimmed = copyToMusic(ctx, name, mime) { tmp.inputStream() }
+      val lrc = Regex("""^\[\d+:\d{2}""", RegexOption.MULTILINE).containsMatchIn(t.lyrics)
+      trimmed.copy(
+        title = "${t.title} ($n)", artist = t.artist, album = t.album, genre = t.genre, year = t.year, cover = t.cover,
+        // Timed lyrics would be off by the cut; plain text still fits.
+        lyrics = if (lrc) "" else t.lyrics, speed = t.speed, reverb = t.reverb, source = t.source,
+      )
+    } finally { ex.release() }
   } finally {
-    ex.release()
     tmp.delete()
   }
 }
@@ -70,24 +72,35 @@ private fun freeName(ctx: Context, base: String, ext: String): Pair<String, Int>
   return "$base ($n).$ext" to n
 }
 
+/** Stream the tag so a large embedded picture never needs a second copy in memory. */
+internal fun copyId3(input: DataInputStream, out: java.io.DataOutput) {
+  val header = ByteArray(10)
+  input.readFully(header)
+  if (String(header, 0, 3, Charsets.US_ASCII) != "ID3") return
+  var remaining = 0
+  for (i in 6..9) {
+    require(header[i] >= 0)
+    remaining = (remaining shl 7) or header[i].toInt()
+  }
+  if (header[3].toInt() == 4 && header[5].toInt() and 0x10 != 0) remaining += 10
+  out.write(header)
+  val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+  while (remaining > 0) {
+    val count = minOf(remaining, buffer.size)
+    input.readFully(buffer, 0, count)
+    out.write(buffer, 0, count)
+    remaining -= count
+  }
+}
+
 /** MP3 frames copied as they are, behind the original ID3 tag (title, cover) and a fresh Xing header,
  *  so players get the right length and can seek in VBR files. */
 private fun writeMp3(ctx: Context, src: Uri, ex: MediaExtractor, startUs: Long, endUs: Long, out: File) {
-  val id3 = ctx.contentResolver.openInputStream(src)!!.use { s ->
-    val d = DataInputStream(s)
-    val h = ByteArray(10)
-    runCatching { d.readFully(h) }.getOrNull() ?: return@use ByteArray(0)
-    if (h[0] != 'I'.code.toByte() || h[1] != 'D'.code.toByte() || h[2] != '3'.code.toByte()) return@use ByteArray(0)
-    val size = (h[6].toInt() and 0x7f shl 21) or (h[7].toInt() and 0x7f shl 14) or (h[8].toInt() and 0x7f shl 7) or (h[9].toInt() and 0x7f)
-    val body = ByteArray(size + if (h[5].toInt() and 0x10 != 0) 10 else 0)
-    d.readFully(body)
-    h + body
-  }
   val buf = ByteBuffer.allocateDirect(1 shl 16)
   val bytes = ByteArray(1 shl 16)
   RandomAccessFile(out, "rw").use { f ->
     f.setLength(0)
-    f.write(id3)
+    ctx.contentResolver.openInputStream(src)!!.use { copyId3(DataInputStream(it), f) }
     var xingAt = -1L
     var xing = ByteArray(0)
     var frames = 0
@@ -138,6 +151,7 @@ private fun remux(ex: MediaExtractor, fmt: MediaFormat, container: Int, startUs:
     while (true) {
       val n = ex.readSampleData(buf, 0)
       if (n < 0) break
+      check(n > 0)
       val tm = ex.sampleTime
       if (tm >= endUs) break
       if (tm >= startUs) {
@@ -154,20 +168,23 @@ private fun remux(ex: MediaExtractor, fmt: MediaFormat, container: Int, startUs:
   }
 }
 
-private fun MediaFormat.maxInput() = if (containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(1 shl 16) else 1 shl 20
+private fun MediaFormat.maxInput() = if (containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceIn(1 shl 16, 16 shl 20) else 1 shl 20
 
 /** Decode → AAC for formats Android cannot put into a new file as they are. */
 private fun reencode(ex: MediaExtractor, fmt: MediaFormat, startUs: Long, endUs: Long, out: File) {
   val rate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
   val ch = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
   val dec = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
-  val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
-  val mux = MediaMuxer(out.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+  var encoder: MediaCodec? = null
+  var muxer: MediaMuxer? = null
   var muxTrack = -1
   val info = MediaCodec.BufferInfo()
   val encInfo = MediaCodec.BufferInfo()
   val eos = MediaCodec.BUFFER_FLAG_END_OF_STREAM
   try {
+    val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).also { encoder = it }
+    val mux = MediaMuxer(out.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).also { muxer = it }
+    var wroteAudio = false
     dec.configure(fmt, null, null, 0)
     dec.start()
     enc.configure(MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, ch).apply {
@@ -184,8 +201,10 @@ private fun reencode(ex: MediaExtractor, fmt: MediaFormat, startUs: Long, endUs:
           o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> { muxTrack = mux.addTrack(enc.outputFormat); mux.start() }
           o < 0 -> return
           else -> {
-            if (encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && encInfo.size > 0 && muxTrack >= 0)
+            if (encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && encInfo.size > 0 && muxTrack >= 0) {
               mux.writeSampleData(muxTrack, enc.getOutputBuffer(o)!!, encInfo)
+              wroteAudio = true
+            }
             enc.releaseOutputBuffer(o, false)
             if (encInfo.flags and eos != 0) { encDone = true; return }
           }
@@ -233,11 +252,11 @@ private fun reencode(ex: MediaExtractor, fmt: MediaFormat, startUs: Long, endUs:
       }
     }
     while (!encDone) { drain(); if (!encDone) Thread.sleep(5) }
-    if (muxTrack < 0) error(tr("пустой отрезок"))
+    if (!wroteAudio) error(tr("пустой отрезок"))
     mux.stop()
   } finally {
     runCatching { dec.release() }
-    runCatching { enc.release() }
-    runCatching { mux.release() }
+    runCatching { encoder?.release() }
+    runCatching { muxer?.release() }
   }
 }

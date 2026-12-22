@@ -82,10 +82,15 @@ import io.github.timmylich.shitmp3.ui.TabBar
 import kotlinx.coroutines.launch
 
 class App : Application() {
+  val loaded = com.google.common.util.concurrent.SettableFuture.create<Unit>()
+
   override fun onCreate() {
     super.onCreate()
-    Store.load(this)
-    I18n.lang = I18n.resolve(Store.data.settings.language)
+    appScope.launch {
+      Store.load(this@App)
+      I18n.lang = I18n.resolve(Store.data.settings.language)
+      loaded.set(Unit)
+    }
   }
 }
 
@@ -119,13 +124,13 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    Store.touchUsage()
-    Playback.connect(this)
-    handleShare(intent)
+    if (savedInstanceState == null) handleShare(intent)
     setContent {
+      if (!Store.ready) return@setContent
       AppTheme {
         val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { rescan() }
         LaunchedEffect(Unit) {
+          Store.touchUsage()
           perms.launch(listOfNotNull(AUDIO_PERMISSION, if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null).toTypedArray())
         }
         BackHandler(Nav.stack.isNotEmpty()) { Nav.pop() }
@@ -184,13 +189,20 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  override fun onDestroy() {
+    Overlay.hide()
+    if (!isChangingConfigurations) Playback.disconnect()
+    super.onDestroy()
+  }
+
   override fun onResume() {
     super.onResume()
+    Playback.connect(this)
     rescan()
   }
 
   private fun rescan() {
-    appScope.launch { scanFolder(applicationContext) }
+    if (Store.ready) appScope.launch { scanFolder(applicationContext) }
   }
 
   override fun onNewIntent(intent: Intent) {

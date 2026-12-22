@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,14 +74,21 @@ fun OnlineScreen() {
   LaunchedEffect(Shared.text) { if (Shared.text.isNotEmpty()) { query = Shared.text; Shared.text = "" } }
   // Previews stop when the user leaves the tab.
   DisposableEffect(Unit) { onDispose { Online.stopPreview() } }
-  val url = isUrl(query)
+  val url = isUrl(query) || Online.isSpotifyUrl(query.trim())
   fun search(q: String) {
     if (q.isBlank() || searching) return
     scope.launch {
       searching = true
       error = ""
       searched = q
-      hits = try { Online.search(ctx, source, q) } catch (e: Exception) { error = tr("Поиск не удался: {0}", e.message?.lines()?.lastOrNull { it.isNotBlank() }); emptyList() }
+      hits = try {
+        Online.search(ctx, source, q)
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        error = tr("Поиск не удался: {0}", e.message?.lineSequence()?.lastOrNull { it.isNotBlank() })
+        emptyList()
+      }
       searching = false
       // Resolve the top results now, so their preview starts almost at once.
       Online.prefetch(ctx, hits.take(3))
@@ -101,7 +107,7 @@ fun OnlineScreen() {
           SearchField(query, { query = it }, tr("Поиск или ссылка"), icon = if (url) Icons.Rounded.Download else Icons.Rounded.Search, ime = if (url) ImeAction.Go else ImeAction.Search, onGo = go)
           Text(tr("Ссылки: YouTube, SoundCloud, Spotify (трек, альбом, плейлист), видео VK и сотни других сайтов"), fontSize = 12.sp, color = Dim)
           if (!url) Segmented(Online.SOURCES, source, Modifier.fillMaxWidth()) {
-            if (it != source) {
+            if (!searching && it != source) {
               source = it
               // Same query, other site.
               searched.ifBlank { query.trim() }.let { q -> if (q.isNotBlank()) { hits = emptyList(); search(q) } }
@@ -122,7 +128,7 @@ fun OnlineScreen() {
             Text(j.status, fontSize = 12.sp, color = if (j.failed) Danger else Dim, maxLines = 3)
             if (!j.done && !j.failed) Bar(j.progress.takeIf { it >= 0f }, Modifier.padding(top = 6.dp))
           }
-          IconButton({ Online.cancel(j) }) { Icon(Icons.Rounded.Close, if (j.done || j.failed) tr("Убрать") else tr("Отменить"), tint = Dim) }
+          IconButton({ Online.cancel(j) }, enabled = !j.saving) { Icon(Icons.Rounded.Close, if (j.done || j.failed) tr("Убрать") else tr("Отменить"), tint = Dim) }
         }
       }
       if (hits.isNotEmpty()) item { Text(tr("Результаты"), Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp), fontSize = 22.sp, fontWeight = FontWeight.Bold) }

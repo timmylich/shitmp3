@@ -13,13 +13,22 @@ class ReverbTest {
   private fun run(amount: Float, samples: ShortArray): ShortArray {
     val r = ReverbProcessor().apply { this.amount = amount }
     r.configure(AudioProcessor.AudioFormat(44100, 1, C.ENCODING_PCM_16BIT))
-    r.flush()
+    r.flush(AudioProcessor.StreamMetadata.DEFAULT)
     val inBuf = ByteBuffer.allocateDirect(samples.size * 2).order(ByteOrder.nativeOrder())
     samples.forEach { inBuf.putShort(it) }
     inBuf.flip()
     r.queueInput(inBuf)
     val out = r.output
     return ShortArray(out.remaining() / 2) { out.short }
+  }
+
+  @Test fun pendingStereoFormatDoesNotDropLastMonoSample() {
+    val r = ReverbProcessor().apply { amount = 1f }
+    r.configure(AudioProcessor.AudioFormat(44100, 1, C.ENCODING_PCM_16BIT))
+    r.flush(AudioProcessor.StreamMetadata.DEFAULT)
+    r.configure(AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_16BIT))
+    r.queueInput(ByteBuffer.allocateDirect(2).order(ByteOrder.nativeOrder()).apply { putShort(500); flip() })
+    assertEquals(2, r.output.remaining())
   }
 
   @Test fun offIsPassThrough() {

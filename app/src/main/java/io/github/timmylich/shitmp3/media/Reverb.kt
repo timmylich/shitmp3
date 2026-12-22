@@ -2,6 +2,7 @@ package io.github.timmylich.shitmp3.media
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.audio.AudioProcessor.StreamMetadata
 import androidx.media3.common.audio.AudioProcessor.UnhandledAudioFormatException
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
@@ -44,12 +45,7 @@ class ReverbProcessor : BaseAudioProcessor() {
   private var allPasses: List<List<AllPass>> = emptyList()
 
   override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
-    if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw UnhandledAudioFormatException(inputAudioFormat)
-    channels = inputAudioFormat.channelCount
-    val k = inputAudioFormat.sampleRate / 44100f
-    // Classic Freeverb tunings; the right channel is offset a little for width.
-    combs = List(minOf(channels, 2)) { c -> listOf(1116, 1188, 1277, 1356, 1422, 1491).map { Comb(((it + 23 * c) * k).toInt()) } }
-    allPasses = List(minOf(channels, 2)) { c -> listOf(556, 441, 341).map { AllPass(((it + 23 * c) * k).toInt()) } }
+    if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 0 || inputAudioFormat.sampleRate <= 0) throw UnhandledAudioFormatException(inputAudioFormat)
     return inputAudioFormat
   }
 
@@ -59,10 +55,12 @@ class ReverbProcessor : BaseAudioProcessor() {
     val out = replaceOutputBuffer(size)
     val a = amount.coerceIn(0f, 1f)
     if (a <= 0.001f) {
+      clearTail()
       out.put(inputBuffer)
       out.flip()
       return
     }
+    wetTail = true
     val wet = 0.15f + 0.5f * a
     val feedback = 0.74f + 0.16f * a
     val damp = 0.25f
@@ -83,9 +81,27 @@ class ReverbProcessor : BaseAudioProcessor() {
     out.flip()
   }
 
-  override fun onFlush() {
-    combs.flatten().forEach { it.clear() }
-    allPasses.flatten().forEach { it.clear() }
+  override fun onFlush(streamMetadata: StreamMetadata) {
+    if (inputAudioFormat.sampleRate <= 0) return
+    if (rate == inputAudioFormat.sampleRate && channels == inputAudioFormat.channelCount) {
+      clearTail()
+      return
+    }
+    rate = inputAudioFormat.sampleRate
+    channels = inputAudioFormat.channelCount
+    val k = inputAudioFormat.sampleRate / 44100f
+    // Classic Freeverb tunings; the right channel is offset a little for width.
+    combs = List(minOf(channels, 2)) { c -> listOf(1116, 1188, 1277, 1356, 1422, 1491).map { Comb(((it + 23 * c) * k).toInt().coerceAtLeast(1)) } }
+    allPasses = List(minOf(channels, 2)) { c -> listOf(556, 441, 341).map { AllPass(((it + 23 * c) * k).toInt().coerceAtLeast(1)) } }
   }
 
+  private var rate = 0
+  private var wetTail = false
+
+  private fun clearTail() {
+    if (!wetTail) return
+    combs.forEach { bank -> bank.forEach { it.clear() } }
+    allPasses.forEach { bank -> bank.forEach { it.clear() } }
+    wetTail = false
+  }
 }

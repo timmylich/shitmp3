@@ -39,7 +39,7 @@ object LrcLib {
     appScope.launch {
       val text = runCatching { find(t) }.onFailure { Log.w("LrcLib", "lookup failed", it) }.getOrNull() ?: return@launch
       val cur = Store.track(id) ?: return@launch
-      if (cur.lyrics.isBlank()) Store.saveTrack(cur.copy(lyrics = text))
+      if (cur.uri == t.uri && cur.lyrics.isBlank() && Store.data.settings.autoLyrics) Store.saveTrack(cur.copy(lyrics = text))
     }
   }
 
@@ -65,7 +65,11 @@ object LrcLib {
       c.setRequestProperty("User-Agent", "ShitMP3 (https://github.com/timmylich/shitmp3)")
       c.connectTimeout = 10_000
       c.readTimeout = 10_000
-      if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText() } else null
+      when (val status = c.responseCode) {
+        200 -> c.inputStream.bufferedReader().use { it.readLimited(4 * 1024 * 1024) }
+        404 -> null
+        else -> error("LRCLIB HTTP $status")
+      }
     } finally {
       c.disconnect()
     }

@@ -6,7 +6,7 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <!-- Only for "set as ringtone"; the user grants it in system settings when they use it. -->
   <uses-permission android:name="android.permission.WRITE_SETTINGS" xmlns:tools="http://schemas.android.com/tools" tools:ignore="ProtectedPermissions" />
-  <!-- Only for "restore from folder": reading copies the app no longer owns (after a reinstall). -->
+  <!-- Library scans and M3U imports read audio created by other apps. -->
   <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
@@ -111,6 +111,7 @@
         <action android:name="androidx.media3.session.MediaSessionService" />
         <action android:name="androidx.media3.session.MediaLibraryService" />
         <action android:name="android.media.browse.MediaBrowserService" />
+        <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
       </intent-filter>
     </service>
     <!-- Home-screen player widget. -->

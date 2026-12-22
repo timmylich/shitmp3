@@ -1,11 +1,7 @@
 /** iOS-style replacements for Material menus, dialogs, text fields and buttons. */
 package io.github.timmylich.shitmp3.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -67,9 +62,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.foundation.layout.imePadding
 import androidx.activity.compose.BackHandler
@@ -85,52 +77,21 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
-import android.graphics.drawable.GradientDrawable
-import android.os.Build
-import android.view.Gravity
-import android.view.WindowManager
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 
 /** iOS system red. */
 val Danger = Color(0xFFFF453A)
-private val Panel = Color(0xF52C2C2E)
-/** Over a blurred window background the panel can be see-through. */
-private val PanelGlass = Color(0xB82A2A2D)
 private val Line = Color.White.copy(alpha = 0.12f)
 
 /** Where a composable is, read only when needed (no recomposition while lists scroll). */
 class Anchor {
   var coords: LayoutCoordinates? = null
   fun rect(): Rect = coords?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero
-}
-
-/** Frosts only what is right behind this dialog window (Android 12+ cross-window blur). Returns false where unsupported. */
-@Composable
-private fun frostWindow(corner: Dp, dim: Float): Boolean {
-  val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return false
-  val d = LocalDensity.current
-  val ok = Build.VERSION.SDK_INT >= 31 && window.windowManager.isCrossWindowBlurEnabled
-  SideEffect {
-    window.setDimAmount(dim)
-    if (ok) {
-      // The blur takes the window's background shape, so give it the panel's rounded corners.
-      window.setBackgroundDrawable(GradientDrawable().apply { cornerRadius = with(d) { corner.toPx() }; setColor(0) })
-      window.setBackgroundBlurRadius(with(d) { 40.dp.roundToPx() })
-    }
-  }
-  return ok
 }
 
 /** The open context menu; drawn by [MenuLayer] at the app root so it can frost (blur) exactly what is under it. */
@@ -370,13 +331,15 @@ fun Bar(progress: Float?, modifier: Modifier = Modifier) {
 @Composable
 fun IosSlider(value: Float, onChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, modifier: Modifier = Modifier, onDone: () -> Unit = {}) {
   val accent = MaterialTheme.colorScheme.primary
+  val change by rememberUpdatedState(onChange)
+  val finish by rememberUpdatedState(onDone)
   val span = range.endInclusive - range.start
   fun at(x: Float, w: Float) = (range.start + (x / w).coerceIn(0f, 1f) * span)
   BoxWithConstraints(
     modifier.fillMaxWidth().height(32.dp)
-      .pointerInput(range) { detectTapGestures { onChange(at(it.x, size.width.toFloat())); onDone() } }
+      .pointerInput(range) { detectTapGestures { change(at(it.x, size.width.toFloat())); finish() } }
       .pointerInput(range) {
-        detectHorizontalDragGestures(onDragEnd = onDone, onDragCancel = onDone) { ch, _ -> onChange(at(ch.position.x, size.width.toFloat())) }
+        detectHorizontalDragGestures(onDragEnd = { finish() }, onDragCancel = { finish() }) { ch, _ -> change(at(ch.position.x, size.width.toFloat())) }
       },
     contentAlignment = Alignment.CenterStart,
   ) {

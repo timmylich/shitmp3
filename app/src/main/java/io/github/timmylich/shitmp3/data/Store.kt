@@ -5,12 +5,18 @@ import io.github.timmylich.shitmp3.tr
 
 import android.content.Context
 import android.util.Log
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.jsonObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.time.LocalDate
 import java.util.UUID
 
@@ -108,24 +114,63 @@ data class AppData(
   val hidden: List<String> = emptyList(),
 )
 
+private val mediaCopy = Regex("content://media/external(_primary)?/audio/media/[0-9]+")
+internal val audioRoots = setOf("Music", "Download", "Podcasts", "Audiobooks", "Ringtones", "Alarms", "Notifications", "Recordings")
+
+// A scan may have seen a just-published copy before the importer returned to main.
+internal fun Track.mergeImport(existing: Track?): Track = when {
+  existing == null -> this
+  copied && existing.scanned -> copy(id = existing.id, plays = existing.plays)
+  else -> existing
+}
+
+internal fun isMediaCopy(uri: String) = mediaCopy.matches(uri)
+
 object Store {
   private lateinit var file: File
+  private var writable = true
+  private lateinit var app: Context
+  private var writeFailed = false
   private val json = Json { ignoreUnknownKeys = true }
 
   var data by mutableStateOf(AppData())
     private set
 
-  fun load(ctx: Context) {
-    file = File(ctx.filesDir, "library.json")
-    if (!file.exists()) return
-    data = try {
-      json.decodeFromString(file.readText())
-    } catch (e: Exception) {
-      // Keep the unreadable file instead of overwriting the user's library on the next save.
-      Log.e("Store", "library.json unreadable", e)
-      file.copyTo(File(file.path + ".bad-${System.currentTimeMillis()}"))
-      AppData()
+  var ready by mutableStateOf(false)
+    private set
+
+  suspend fun load(ctx: Context) {
+    app = ctx.applicationContext
+    data = withContext(Dispatchers.IO) {
+      file = File(ctx.filesDir, "library.json")
+      if (!file.exists()) return@withContext AppData()
+      try {
+        val saved = json.decodeFromString<AppData>(file.readText())
+        // Older editors could save a negative start for a sub-second clip.
+        val fixed = saved.copy(tracks = saved.tracks.map { t -> if (t.clipStartMs < 0) t.copy(clipStartMs = 0) else t })
+        // The strict checks are for imported backups: one odd field must not hide the user's own library.
+        try {
+          validate(fixed, ctx.filesDir)
+        } catch (e: IllegalArgumentException) {
+          Log.w("Store", "library.json has unexpected values", e)
+          fixed
+        }
+      } catch (e: Exception) {
+        // Never overwrite the only copy if recovery fails (for example, on a full disk).
+        Log.e("Store", "library.json unreadable", e)
+        writable = file.renameTo(File(file.path + ".bad-${System.currentTimeMillis()}"))
+        if (!writable) Log.e("Store", "Cannot preserve library, writes disabled")
+        AppData()
+      }
     }
+    if (!writable) notifyWriteFailure()
+    ready = true
+  }
+
+  private fun notifyWriteFailure() {
+    if (writeFailed) return
+    writeFailed = true
+    app.mainExecutor.execute { Toast.makeText(app, tr("Не удалось сохранить файл"), Toast.LENGTH_LONG).show() }
   }
 
   /** One background writer; a burst of updates collapses into a single write of the latest state. */
@@ -134,24 +179,60 @@ object Store {
 
   fun update(f: (AppData) -> AppData) {
     data = f(data)
-    if (pending.getAndSet(data) != null) return
+    if (!writable || pending.getAndSet(data) != null) return
     writer.execute {
       val snapshot = pending.getAndSet(null) ?: return@execute
       try {
         val tmp = File(file.path + ".tmp")
-        tmp.writeText(json.encodeToString(snapshot))
-        tmp.renameTo(file)
+        val bytes = json.encodeToString(snapshot).toByteArray()
+        tmp.outputStream().use { it.write(bytes); it.fd.sync() }
+        Files.move(tmp.toPath(), file.toPath(), ATOMIC_MOVE)
+        writeFailed = false
       } catch (e: Exception) {
         Log.e("Store", "library.json not saved", e)
+        notifyWriteFailure()
       }
     }
   }
 
-  /** Whole library as JSON, for a backup file. */
-  fun exportJson(): String = json.encodeToString(data)
+  // Keep export and restore limits identical.
+  const val MAX_BACKUP_CHARS = 16 * 1024 * 1024
+
+  fun exportJson(): String = json.encodeToString(data).also { require(it.length <= MAX_BACKUP_CHARS) }
 
   /** Parses a backup; throws if it is not one. */
-  fun parseBackup(text: String): AppData = json.decodeFromString(text)
+  fun parseBackup(text: String): AppData = decodeLibrary(text, file.parentFile!!)
+
+  internal fun decodeLibrary(text: String, filesDir: File): AppData {
+    val obj = json.parseToJsonElement(text).jsonObject
+    require(obj.keys.any { it in setOf("tracks", "playlists", "settings", "meta", "hidden") })
+    return validate(json.decodeFromJsonElement(AppData.serializer(), obj), filesDir)
+  }
+
+  private fun validate(d: AppData, filesDir: File): AppData {
+    val covers = File(filesDir, "covers")
+    fun safeImage(path: String?) = path?.takeIf {
+      val image = File(it)
+      image.parentFile == covers && image.extension == "jpg" && image.canonicalFile.parentFile == covers.canonicalFile
+    }
+    val s = d.settings
+    require(s.gradientCustom.size == 3 && s.eqPreset >= -1)
+    require(s.folder.substringBefore('/') in audioRoots)
+    require(s.folder.endsWith('/') && s.folder.split('/').none { it == "." || it == ".." })
+    require(d.tracks.distinctBy { it.id }.size == d.tracks.size)
+    require(d.playlists.all { it.id.isNotBlank() && '|' !in it.id })
+    require(d.playlists.distinctBy { it.id }.size == d.playlists.size)
+    val tracks = d.tracks.map { t ->
+      require(t.id.isNotBlank() && '|' !in t.id)
+      require(t.uri.startsWith("content://") && t.uri.substringAfter("content://").substringBefore('/').isNotBlank())
+      require(t.clipStartMs in 0..Long.MAX_VALUE / 1000 && t.clipEndMs in 0..Long.MAX_VALUE / 1000)
+      require(t.clipEndMs == 0L || t.clipEndMs > t.clipStartMs)
+      require(t.durationMs <= 0 || t.clipStartMs < t.durationMs)
+      require(t.loudDb?.isFinite() != false)
+      t.copy(cover = safeImage(t.cover), copied = t.copied && isMediaCopy(t.uri))
+    }
+    return d.copy(tracks = tracks, settings = s.copy(bgImage = safeImage(s.bgImage)))
+  }
 
   fun replace(d: AppData) = update { d }
 
@@ -159,7 +240,13 @@ object Store {
 
   fun track(id: String?) = data.tracks.firstOrNull { it.id == id }
 
-  fun addTracks(list: List<Track>) = update { d -> d.copy(tracks = d.tracks + list.filter { t -> d.tracks.none { it.uri == t.uri } }) }
+  fun addTrack(track: Track): Track {
+    val existing = data.tracks.firstOrNull { it.uri == track.uri }
+    val result = track.mergeImport(existing)
+    if (existing == null) update { it.copy(tracks = it.tracks + result) }
+    else if (result !== existing) saveTrack(result)
+    return result
+  }
 
   fun saveTrack(t: Track) = update { d -> d.copy(tracks = d.tracks.map { if (it.id == t.id) t else it }) }
 
@@ -168,12 +255,11 @@ object Store {
     val uri = d.tracks.firstOrNull { it.id == id }?.uri
     d.copy(
       tracks = d.tracks.filter { it.id != id },
-      playlists = d.playlists.map { p -> p.copy(trackIds = p.trackIds - id) },
+      playlists = d.playlists.map { p -> p.copy(trackIds = p.trackIds.filterNot { it == id }) },
       hidden = if (hide && uri != null) d.hidden + uri else d.hidden,
     )
   }
 
-  /** Library-folder scan result: adds new files, drops scanned tracks whose files are gone. */
   /** [gone]: track uris whose files no longer exist. [alias]: hand-added file uri → MediaStore uri of the same file.
    *  The same file added twice (by hand and by the scan) collapses into one entry, keeping the one with history. */
   fun syncFolder(found: List<Track>, gone: Set<String> = emptySet(), alias: Map<String, String> = emptyMap()) {

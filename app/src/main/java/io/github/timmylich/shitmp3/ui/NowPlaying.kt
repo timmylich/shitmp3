@@ -1,5 +1,3 @@
-/** Now playing in the style of tools/music_video.py (Apple Music-like): living cover-colour gradient,
- *  rounded cover with shadow, thin scrubber, bare white controls, karaoke lyrics with translation. */
 package io.github.timmylich.shitmp3.ui
 
 import androidx.compose.material3.MaterialTheme
@@ -8,12 +6,10 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Loop
 import io.github.timmylich.shitmp3.media.Clock
 import io.github.timmylich.shitmp3.media.SpectrumTap
-import io.github.timmylich.shitmp3.lib.LrcLib
 import android.widget.Toast
 import android.os.SystemClock
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.geometry.CornerRadius
-import io.github.timmylich.shitmp3.lib.appScope
 import io.github.timmylich.shitmp3.tr
 
 import android.graphics.Bitmap
@@ -60,12 +56,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Edit
@@ -96,7 +88,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -110,16 +101,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.lazy.LazyRow
-import kotlin.math.roundToInt
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -134,8 +120,6 @@ import io.github.timmylich.shitmp3.data.Track
 import io.github.timmylich.shitmp3.lib.Covers
 import io.github.timmylich.shitmp3.lib.mmss
 import io.github.timmylich.shitmp3.lib.palette
-import io.github.timmylich.shitmp3.lib.parseLrc
-import io.github.timmylich.shitmp3.lib.splitTr
 import io.github.timmylich.shitmp3.media.Modes
 import io.github.timmylich.shitmp3.lib.Waves
 import androidx.compose.foundation.layout.WindowInsets
@@ -176,18 +160,14 @@ private fun AnimatedContentTransitionScope<*>.titleSlide(screen: Int): ContentTr
 
 /** Playback position; [smooth] polls every frame (karaoke fill), otherwise 4 times a second. */
 @Composable
-private fun position(smooth: Boolean): Pair<Long, Long> {
+internal fun playbackPosition(smooth: Boolean): Pair<Long, Long> {
   var pos by remember { mutableLongStateOf(Playback.positionMs) }
   var dur by remember { mutableLongStateOf(0L) }
-  LaunchedEffect(Playback.controller, smooth) {
-    var last = 0L
-    while (true) {
-      withFrameMillis { now ->
-        if (smooth || now - last >= 250) {
-          last = now
-          if (Playback.controller != null) { pos = Playback.positionMs; dur = Playback.durationMs }
-        }
-      }
+  LaunchedEffect(Playback.controller, Playback.currentId, smooth, Playback.playing) {
+    while (Playback.controller != null) {
+      pos = Playback.positionMs
+      dur = Playback.durationMs
+      if (smooth && Playback.playing) withFrameMillis { } else delay(250)
     }
   }
   return pos to dur
@@ -203,7 +183,7 @@ fun MiniPlayer(haze: HazeState) {
   var w by remember { mutableFloatStateOf(1f) }
   val anchor = remember { Anchor() }
   val all = remember(Store.data.tracks) { Store.data.tracks.associateBy { it.id } }
-  val next = Playback.queue.take(6).mapNotNull { all[it] }
+  val next = Playback.queue.take(6).mapIndexedNotNull { i, id -> all[id]?.let { IndexedValue(i, it) } }
   Column(
     Modifier.padding(horizontal = 10.dp, vertical = 6.dp).fillMaxWidth()
       .onSizeChanged { w = it.width.toFloat() }
@@ -255,7 +235,7 @@ fun MiniPlayer(haze: HazeState) {
 /** Thin seek line in the mini player: tap or drag to move; position read 4 times a second only here. */
 @Composable
 private fun MiniSeek() {
-  val (pos, dur) = position(false)
+  val (pos, dur) = playbackPosition(false)
   var drag by remember { mutableStateOf<Float?>(null) }
   val f = drag ?: if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
   val accent = androidx.compose.material3.MaterialTheme.colorScheme.primary
@@ -285,7 +265,7 @@ private fun MiniSeek() {
 
 /** "Далее:" stays put; the titles after it scroll sideways. */
 @Composable
-private fun NextStrip(next: List<Track>, openQueue: () -> Unit) {
+private fun NextStrip(next: List<IndexedValue<Track>>, openQueue: () -> Unit) {
   Row(
     Modifier.fillMaxWidth().clickable(onClick = openQueue).padding(start = 12.dp, bottom = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -301,9 +281,9 @@ private fun NextStrip(next: List<Track>, openQueue: () -> Unit) {
       contentPadding = PaddingValues(start = 16.dp, end = 16.dp),
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      items(next.size, key = { next[it].id }) { i ->
+      items(next.size) { i ->
         Text(
-          next[i].title, Modifier.clip(CircleShape).background(Fill).clickable { Playback.jumpTo(next[i].id) }.padding(horizontal = 10.dp, vertical = 4.dp),
+          next[i].value.title, Modifier.clip(CircleShape).background(Fill).clickable { Playback.jumpTo(next[i].index, next[i].value.id) }.padding(horizontal = 10.dp, vertical = 4.dp),
           fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, color = white(0.9f),
         )
       }
@@ -382,7 +362,7 @@ fun PlayerSheet() {
 }
 
 @Composable
-private fun NowPlaying(offset: () -> Float, dragModifier: Modifier) {
+private fun NowPlaying(offset: () -> Float, modifier: Modifier) {
   val t = Store.track(Playback.currentId) ?: return
   BackHandler { Nav.player = false }
   val ctx = LocalContext.current
@@ -391,11 +371,9 @@ private fun NowPlaying(offset: () -> Float, dragModifier: Modifier) {
   val hasLyrics = t.lyrics.isNotBlank()
   var lyricsOn by remember(t.id) { mutableStateOf(hasLyrics) }
   val showLyrics = lyricsOn && hasLyrics
-  val (pos, dur) = position(showLyrics)
   val coverFrac by animateFloatAsState(if (showLyrics) 0.62f else 1f, tween(450), label = "cover")
   val coverK by animateFloatAsState(if (Playback.playing || showLyrics) 1f else 0.84f, spring(dampingRatio = 0.6f, stiffness = 300f), label = "coverk")
-  val screenW = LocalConfiguration.current.screenWidthDp.dp
-  var effects by remember { mutableStateOf(false) }
+  var effects by remember(t.id) { mutableStateOf(false) }
 
   CompositionLocalProvider(LocalContentColor provides Color.White) {
     Box(
@@ -406,7 +384,7 @@ private fun NowPlaying(offset: () -> Float, dragModifier: Modifier) {
           shape = RoundedCornerShape(if (y > 1f) 28.dp else 0.dp)
           clip = true
         }
-        .then(dragModifier),
+        .then(modifier),
     ) {
       Gradient(pal, Store.data.settings.gradient && Playback.playing)
       Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp)) {
@@ -414,8 +392,13 @@ private fun NowPlaying(offset: () -> Float, dragModifier: Modifier) {
         Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp).clickable { Nav.player = false }, contentAlignment = Alignment.Center) {
           Box(Modifier.size(38.dp, 5.dp).background(white(0.35f), CircleShape))
         }
-        val px = with(LocalDensity.current) { (screenW - 56.dp).roundToPx() }
         val screen = LocalWindowInfo.current.containerSize.width
+        val visualize = Store.data.settings.visualizer && !showLyrics
+        DisposableEffect(visualize) {
+          Fx.spectrum.active = visualize
+          onDispose { Fx.spectrum.active = false }
+        }
+        val px = (screen - with(LocalDensity.current) { 56.dp.roundToPx() }).coerceAtLeast(1)
         AnimatedContent(t, Modifier.fillMaxWidth(), transitionSpec = { coverSlide(screen) }, contentKey = { it.id }, label = "cover") { tr ->
           Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(
@@ -425,16 +408,16 @@ private fun NowPlaying(offset: () -> Float, dragModifier: Modifier) {
                 .clip(RoundedCornerShape(14.dp)),
             ) {
               CoverArt(tr, Modifier.fillMaxSize(), px, 14)
-              if (Store.data.settings.visualizer && !showLyrics) Visualizer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.45f))
+              if (visualize) Visualizer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.45f))
             }
           }
         }
         if (!showLyrics) Spacer(Modifier.weight(1f)) else Spacer(Modifier.height(22.dp))
         TitleRow(t, { lyricsOn = !lyricsOn }, { effects = true })
         Spacer(Modifier.height(16.dp))
-        Scrubber(t, pos, dur)
+        androidx.compose.runtime.key(t.id) { Scrubber(t) }
         Controls()
-        if (showLyrics) Lyrics(t, pos, Modifier.weight(1f))
+        if (showLyrics) androidx.compose.runtime.key(t.id) { Lyrics(t, Modifier.weight(1f)) }
         else {
           Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { NextCard() }
           BottomRow(t, hasLyrics) { lyricsOn = true }
@@ -486,7 +469,7 @@ private fun TitleRow(t: Track, toggleLyrics: () -> Unit, openEffects: () -> Unit
 
 /** The part of the outline that the trim keeps. */
 fun clipLevels(levels: FloatArray, t: Track): FloatArray {
-  if (t.durationMs <= 0 || (t.clipStartMs <= 0 && t.clipEndMs <= 0)) return levels
+  if (levels.isEmpty() || t.durationMs <= 0 || (t.clipStartMs <= 0 && t.clipEndMs <= 0)) return levels
   val n = levels.size
   val a = (t.clipStartMs * n / t.durationMs).toInt().coerceIn(0, n - 1)
   val b = ((if (t.clipEndMs > t.clipStartMs) t.clipEndMs else t.durationMs) * n / t.durationMs).toInt().coerceIn(a + 1, n)
@@ -496,7 +479,8 @@ fun clipLevels(levels: FloatArray, t: Track): FloatArray {
 /** Thin iOS scrubber: tap or drag anywhere on it; it thickens while dragging.
  *  After a seek it keeps showing the target until playback gets there, so the thumb never jumps back. */
 @Composable
-private fun Scrubber(t: Track, pos: Long, dur: Long) {
+private fun Scrubber(t: Track) {
+  val (pos, dur) = playbackPosition(false)
   var drag by remember { mutableStateOf<Float?>(null) }
   val ctx = LocalContext.current
   // Loudness outline, loaded as soon as the player shows the track, so it is ready when the finger goes down.
@@ -629,100 +613,16 @@ private fun Gradient(pal: List<Color>, animate: Boolean) {
   }
 }
 
-/** Synced lyrics: sung part of the current line bright, others dimmed and blurred by distance; plain text otherwise. */
-@Composable
-private fun Lyrics(t: Track, pos: Long, modifier: Modifier) {
-  val lines = remember(t.lyrics) { parseLrc(t.lyrics) }
-  val fade = Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-    drawContent()
-    // Soft top/bottom edges.
-    drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.12f to Color.Black, 0.8f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
-  }
-  if (lines.isEmpty()) {
-    Column(modifier.fillMaxWidth().then(fade).verticalScroll(rememberScrollState()).padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      for (l in t.lyrics.lines().filter { it.isNotBlank() }.map(::splitTr)) LyricLine(l.first, l.second, 1f, 0.85f)
-    }
-    return
-  }
-  val cur = lines.indexOfLast { it.ms <= pos + 120 }
-  val list = rememberLazyListState()
-  LaunchedEffect(cur) { if (cur >= 0) list.animateScrollToItem(cur) }
-  LazyColumn(modifier.fillMaxWidth().then(fade), state = list, contentPadding = PaddingValues(top = 28.dp, bottom = 240.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-    items(lines.size) { i ->
-      val line = lines[i]
-      val dist = if (cur < 0) i + 1 else abs(i - cur)
-      val end = lines.getOrNull(i + 1)?.ms ?: (line.ms + 5000)
-      val p = if (i == cur) ((pos - line.ms).toFloat() / (end - line.ms).coerceIn(300L, 8000L)).coerceIn(0f, 1f) else if (i < cur) 1f else 0f
-      val a by animateFloatAsState(if (i == cur) 1f else maxOf(0.22f, 0.5f - 0.08f * dist), tween(350), label = "a")
-      val b by animateFloatAsState(if (i == cur) 0f else minOf(3f, dist.toFloat()) * 1.3f, tween(350), label = "b")
-      Box(Modifier.fillMaxWidth().blur(b.dp).clickable { Playback.seek(line.ms) }) {
-        if (line.text.isEmpty()) Dots(if (i == cur) p else 0f, a) else LyricLine(line.text, line.tr, if (i == cur) p else 1f, a, karaoke = i == cur)
-      }
-    }
-  }
-}
-
-/** One lyric line; with [karaoke] the part after [progress] (in reading order, row by row) is dimmed. */
-@Composable
-private fun LyricLine(text: String, tr: String, progress: Float, alpha: Float, karaoke: Boolean = false) {
-  var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-  Column(Modifier.graphicsLayer { this.alpha = alpha }) {
-    Text(
-      text,
-      Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-        drawContent()
-        val l = layout ?: return@drawWithContent
-        if (!karaoke || progress >= 1f) return@drawWithContent
-        val rows = (0 until l.lineCount).map { l.getLineLeft(it) to l.getLineRight(it) }
-        var left = progress * rows.sumOf { (a, b) -> (b - a).toDouble() }.toFloat()
-        rows.forEachIndexed { r, (x0, x1) ->
-          val from = x0 + left.coerceIn(0f, x1 - x0)
-          left -= x1 - x0
-          drawRect(Color.Black.copy(alpha = 0.4f), Offset(from, l.getLineTop(r)), Size(size.width - from, l.getLineBottom(r) - l.getLineTop(r)), blendMode = BlendMode.DstIn)
-        }
-      },
-      fontSize = 28.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold, onTextLayout = { layout = it },
-    )
-    if (tr.isNotEmpty()) Text(tr, Modifier.padding(top = 4.dp), fontSize = 16.sp, color = white(if (karaoke) 0.62f else 0.5f))
-  }
-}
-
-/** Instrumental gap: three dots light up as it passes. */
-@Composable
-private fun Dots(progress: Float, alpha: Float) {
-  Row(Modifier.graphicsLayer { this.alpha = alpha }.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    for (i in 0..2) {
-      val on = ((progress * 3) - i).coerceIn(0f, 1f)
-      Box(Modifier.size(12.dp).graphicsLayer { val k = 0.8f + 0.25f * on; scaleX = k; scaleY = k }.background(white(0.35f + 0.65f * on), CircleShape))
-    }
-  }
-}
-
-/** LRCLIB lookup from the player menu; the text is saved with the track. */
-private fun findLyrics(ctx: android.content.Context, t: Track) {
-  val app = ctx.applicationContext
-  Toast.makeText(app, tr("Ищу текст…"), Toast.LENGTH_SHORT).show()
-  appScope.launch {
-    val text = runCatching { LrcLib.find(t) }.getOrNull()
-    val cur = Store.track(t.id)
-    if (text == null || cur == null) Toast.makeText(app, tr("Текст не найден"), Toast.LENGTH_SHORT).show()
-    else { Store.saveTrack(cur.copy(lyrics = text)); Toast.makeText(app, tr("Текст найден"), Toast.LENGTH_SHORT).show() }
-  }
-}
-
 /** Spectrum bars from the player's own audio over the lower part of the cover; they fall back to rest on pause. */
 @Composable
 private fun Visualizer(modifier: Modifier) {
-  DisposableEffect(Unit) {
-    Fx.spectrum.active = true
-    onDispose { Fx.spectrum.active = false }
-  }
+  val b = remember { FloatArray(SpectrumTap.BANDS) }
   val shown = remember { FloatArray(SpectrumTap.BANDS) }
   var frame by remember { mutableLongStateOf(0L) }
   LaunchedEffect(Unit) { while (true) withFrameMillis { frame = it } }
   Canvas(modifier) {
     @Suppress("UNUSED_EXPRESSION") frame
-    val b = Fx.spectrum.bands
+    Fx.spectrum.readBands(b)
     val n = shown.size
     val w = size.width / n
     drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.5f))))

@@ -2,6 +2,13 @@
 package io.github.timmylich.shitmp3.lib
 
 import android.Manifest
+import android.widget.Toast
+import io.github.timmylich.shitmp3.tr
+import io.github.timmylich.shitmp3.data.audioRoots
+import io.github.timmylich.shitmp3.data.isMediaCopy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -34,15 +41,12 @@ import java.io.InputStream
 /** Where copies and downloads go; set in settings, Music/ by default. */
 fun folder() = Store.data.settings.folder
 
-/** Top-level folders MediaStore accepts for audio files. */
-private val AUDIO_ROOTS = setOf("Music", "Download", "Podcasts", "Audiobooks", "Ringtones", "Alarms", "Notifications", "Recordings")
-
 /** Folder picked in the system tree picker → MediaStore relative path, or null outside Music/, Download/ etc. on the phone storage. */
 fun treeToFolder(tree: Uri): String? {
   val id = runCatching { android.provider.DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: return null
   if (!id.startsWith("primary:")) return null
   val path = id.removePrefix("primary:").trim('/')
-  return if (path.substringBefore('/') in AUDIO_ROOTS) "$path/" else null
+  return if (path.substringBefore('/') in audioRoots && path.split('/').none { it == "." || it == ".." }) "$path/" else null
 }
 
 /** Outlives screens: an import keeps going when the user switches tabs. */
@@ -65,7 +69,10 @@ fun importUris(ctx: Context, uris: List<Uri>, copy: Boolean, onDone: (Int) -> Un
     var added = 0
     for (uri in uris) {
       val t = withContext(Dispatchers.IO) { runCatching { importOne(ctx, uri, copy) }.onFailure { Log.w("Library", "skip $uri", it) }.getOrNull() }
-      if (t != null && Store.data.tracks.none { it.uri == t.uri }) { Store.unhide(t.uri); Store.addTracks(listOf(t)); added++ }
+      if (t != null) {
+        Store.unhide(t.uri)
+        if (Store.addTrack(t) === t) added++
+      }
       Importing.done++
     }
     Importing.total = 0
@@ -82,7 +89,7 @@ private fun importOne(ctx: Context, uri: Uri, copy: Boolean): Track {
   val path = media?.let { m -> cr.query(m, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }
   return when {
     media != null && path?.startsWith(folder()) == true -> readTrack(ctx, media, name).copy(scanned = true)
-    copy -> readTrack(ctx, copyToMusic(ctx, name, cr.getType(uri)) { cr.openInputStream(uri)!! }, name).copy(copied = true)
+    copy -> copyToMusic(ctx, name, cr.getType(uri)) { cr.openInputStream(uri)!! }
     else -> readTrack(ctx, uri, name)
   }
 }
@@ -90,10 +97,8 @@ private fun importOne(ctx: Context, uri: Uri, copy: Boolean): Track {
 /** Downloaded file → the chosen folder → library. */
 suspend fun importFile(ctx: Context, file: File, source: String?): Track = withContext(Dispatchers.IO) {
   val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension) ?: "audio/mpeg"
-  val uri = copyToMusic(ctx, file.name, mime) { file.inputStream() }
-  val t = readTrack(ctx, uri, file.name).copy(copied = true, source = source)
-  withContext(Dispatchers.Main) { Store.addTracks(listOf(t)) }
-  t
+  val t = copyToMusic(ctx, file.name, mime) { file.inputStream() }.copy(source = source)
+  withContext(Dispatchers.Main) { Store.addTrack(t) }
 }
 
 fun hasAudioPermission(ctx: Context) = ctx.checkSelfPermission(AUDIO_PERMISSION) == PackageManager.PERMISSION_GRANTED
@@ -101,9 +106,23 @@ fun hasAudioPermission(ctx: Context) = ctx.checkSelfPermission(AUDIO_PERMISSION)
 val AUDIO_PERMISSION = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
 
 /** Library = everything in the library folder (subfolders included) + files added by hand. Cheap: MediaStore columns only. */
-suspend fun scanFolder(ctx: Context): Unit = withContext(Dispatchers.IO) {
+suspend fun scanFolder(ctx: Context): Boolean = try {
+  scanLock.withLock { scan(ctx) }
+  true
+} catch (e: CancellationException) {
+  throw e
+} catch (e: Exception) {
+  Log.w("Library", "Scan failed", e)
+  Toast.makeText(ctx, tr("Не удалось: {0}", e.message), Toast.LENGTH_LONG).show()
+  false
+}
+
+private val scanLock = Mutex()
+
+private suspend fun scan(ctx: Context): Unit = withContext(Dispatchers.IO) {
   if (!hasAudioPermission(ctx)) return@withContext
-  val f = folder()
+  val snapshot = Store.data
+  val f = snapshot.settings.folder
   val coll = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
   val found = mutableListOf<Track>()
   ctx.contentResolver.query(
@@ -113,6 +132,7 @@ suspend fun scanFolder(ctx: Context): Unit = withContext(Dispatchers.IO) {
     "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ? AND ${MediaStore.Audio.Media.IS_PENDING} = 0", arrayOf("$f%"), null,
   )?.use { c ->
     while (c.moveToNext()) {
+      if (c.getString(8)?.startsWith(f) != true) continue
       val name = c.getString(1) ?: continue
       val parts = name.substringBeforeLast('.').split(" - ", limit = 2)
       fun tag(i: Int) = c.getString(i)?.trim()?.takeIf { it.isNotEmpty() && it != MediaStore.UNKNOWN_STRING }
@@ -129,13 +149,14 @@ suspend fun scanFolder(ctx: Context): Unit = withContext(Dispatchers.IO) {
         scanned = true,
       )
     }
-  }
+  } ?: error("MediaStore folder query failed")
   // Library entries whose files were deleted, and hand-added files that MediaStore also knows (to merge duplicates).
   val existing = HashSet<Long>()
   ctx.contentResolver.query(coll, arrayOf(MediaStore.Audio.Media._ID), null, null, null)?.use { c -> while (c.moveToNext()) existing += c.getLong(0) }
+    ?: error("MediaStore index query failed")
   val gone = HashSet<String>()
   val alias = HashMap<String, String>()
-  for (t in Store.data.tracks) {
+  for (t in snapshot.tracks) {
     val u = Uri.parse(t.uri)
     if (u.authority == MediaStore.AUTHORITY) {
       val id = runCatching { ContentUris.parseId(u) }.getOrNull() ?: continue
@@ -146,28 +167,58 @@ suspend fun scanFolder(ctx: Context): Unit = withContext(Dispatchers.IO) {
       runCatching { MediaStore.getMediaUri(ctx, u) }.getOrNull()?.let { m -> alias[t.uri] = ContentUris.withAppendedId(coll, ContentUris.parseId(m)).toString() }
     }
   }
-  withContext(Dispatchers.Main) { Store.syncFolder(found, gone, alias) }
+  withContext(Dispatchers.Main) {
+    // A restore, import or deletion during the query invalidates its view of the library.
+    if (folder() == f && Store.data.tracks === snapshot.tracks && hasAudioPermission(ctx)) Store.syncFolder(found, gone, alias)
+  }
 }
 
 /** Removes the track; with [deleteFile] also its copy in the chosen folder. */
 fun deleteTrack(ctx: Context, t: Track, deleteFile: Boolean) {
-  if (deleteFile && t.copied) runCatching { ctx.contentResolver.delete(Uri.parse(t.uri), null, null) }
-    .onFailure { Log.w("Library", "copy not deleted (not owned after reinstall?)", it) }
-  t.cover?.let { File(it).delete() }
-  Store.removeTrack(t.id, hide = !(deleteFile && t.copied))
+  if (!deleteFile || !t.copied || !isMediaCopy(t.uri)) {
+    Store.removeTrack(t.id, hide = true)
+    return
+  }
+  val app = ctx.applicationContext
+  appScope.launch {
+    try {
+      withContext(Dispatchers.IO) {
+        val uri = Uri.parse(t.uri)
+        val owner = app.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.OWNER_PACKAGE_NAME), null, null, null)
+          ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        check(owner == app.packageName && app.contentResolver.delete(uri, null, null) == 1)
+      }
+      if (Store.track(t.id)?.uri == t.uri) Store.removeTrack(t.id)
+    } catch (e: Exception) {
+      Log.w("Library", "Copy not deleted", e)
+      Toast.makeText(app, tr("Не удалось: {0}", t.title), Toast.LENGTH_LONG).show()
+    }
+  }
 }
 
 /** Saves a picked image as the track's cover. */
-suspend fun setCover(ctx: Context, t: Track, image: Uri): String = withContext(Dispatchers.IO) {
-  val dir = File(ctx.filesDir, "covers").apply { mkdirs() }
-  // New name each time so cached bitmaps of the old cover are not reused.
-  val f = File(dir, "${t.id}-${System.currentTimeMillis()}.jpg")
-  ctx.contentResolver.openInputStream(image)!!.use { i -> f.outputStream().use { i.copyTo(it) } }
-  t.cover?.let { File(it).delete() }
-  f.path
+suspend fun setCover(ctx: Context, image: Uri): String? = try {
+  withContext(Dispatchers.IO) {
+    val dir = File(ctx.filesDir, "covers").apply { mkdirs() }
+    // Trimmed copies can share the old cover, and the user can still cancel the edit.
+    val f = File.createTempFile("cover-", ".jpg", dir)
+    try {
+      ctx.contentResolver.openInputStream(image)!!.use { i -> f.outputStream().use { i.copyTo(it) } }
+      checkNotNull(Covers.decodeFile(f.path, 128))
+      f.path
+    } catch (e: Exception) {
+      f.delete()
+      throw e
+    }
+  }
+} catch (e: CancellationException) {
+  throw e
+} catch (e: Exception) {
+  Toast.makeText(ctx, tr("Не удалось: {0}", e.message), Toast.LENGTH_LONG).show()
+  null
 }
 
-internal fun copyToMusic(ctx: Context, name: String, mime: String?, open: () -> InputStream): Uri {
+internal fun copyToMusic(ctx: Context, name: String, mime: String?, open: () -> InputStream): Track {
   val cr = ctx.contentResolver
   val values = ContentValues().apply {
     put(MediaStore.Audio.Media.DISPLAY_NAME, name)
@@ -177,17 +228,18 @@ internal fun copyToMusic(ctx: Context, name: String, mime: String?, open: () -> 
   }
   val uri = cr.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values) ?: error("MediaStore insert failed")
   try {
-    open().use { i -> cr.openOutputStream(uri)!!.use { i.copyTo(it) } }
-    cr.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
+    open().use { i -> cr.openOutputStream(uri)!!.use { check(i.copyTo(it) > 0) } }
+    val track = readTrack(ctx, uri, name)
+    val publicUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, ContentUris.parseId(uri))
+    check(cr.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null) == 1)
+    return track.copy(uri = publicUri.toString(), copied = true)
   } catch (e: Exception) {
-    cr.delete(uri, null, null)
+    runCatching { cr.delete(uri, null, null) }.onFailure(e::addSuppressed)
     throw e
   }
-  // One spelling for MediaStore uris, so the folder scan recognises its own copies.
-  return ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, ContentUris.parseId(uri))
 }
 
-private fun displayName(ctx: Context, uri: Uri): String =
+internal fun displayName(ctx: Context, uri: Uri): String =
   ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
     if (c.moveToFirst()) c.getString(0) else null
   } ?: uri.lastPathSegment ?: "track"
@@ -227,26 +279,28 @@ object Covers {
     val key = "${t.cover ?: t.uri}@$px"
     cache.get(key)?.let { return@withContext it }
     if (key in missing) return@withContext null
-    val bytes = try {
-      t.cover?.let { File(it).readBytes() } ?: MediaMetadataRetriever().run {
+    val bmp = try {
+      t.cover?.let { decodeFile(it, px) } ?: MediaMetadataRetriever().run {
         try { setDataSource(ctx, Uri.parse(t.uri)); embeddedPicture } finally { release() }
-      }
+      }?.let { bytes -> decode(px) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) } }
     } catch (e: Exception) { null }
-    val bmp = bytes?.let { decode(it, px) }
     if (bmp == null) missing += key else cache.put(key, bmp)
     bmp
   }
 
-  private fun decode(b: ByteArray, px: Int): Bitmap? {
+  fun decodeFile(path: String, px: Int) = decode(px) { BitmapFactory.decodeFile(path, it) }
+
+  fun decode(px: Int, read: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
+    if (px <= 0) return null
     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(b, 0, b.size, o)
+    read(o)
     var s = 1
-    while (o.outWidth / (s * 2) >= px && o.outHeight / (s * 2) >= px) s *= 2
-    return BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = s })
+    while (maxOf(o.outWidth, o.outHeight) / s / 2 >= px) s *= 2
+    return read(BitmapFactory.Options().apply { inSampleSize = s })
   }
 }
 
-/** Background blob colours from a cover: saturated, darkened (same recipe as tools/music_video.py). */
+/** Background blob colours from a cover: saturated, darkened. */
 fun palette(b: Bitmap): List<Color> {
   val s = Bitmap.createScaledBitmap(b, 3, 3, true)
   return listOf(0 to 0, 2 to 0, 1 to 1, 0 to 2, 2 to 2).map { (x, y) ->
@@ -260,7 +314,7 @@ fun palette(b: Bitmap): List<Color> {
 
 // ---- lyrics ------------------------------------------------------------------------------
 
-/** [tr] is the optional translation: "line | перевод" (same convention as tools/music_video.py). */
+/** [tr] is the optional translation: "line | перевод". */
 data class LrcLine(val ms: Long, val text: String, val tr: String = "")
 
 /** Splits "line | translation". */
@@ -273,13 +327,13 @@ fun parseLrc(text: String): List<LrcLine> = text.lines().flatMap { line ->
   val tags = generateSequence(TAG.matchAt(line, 0)) { m -> TAG.matchAt(line, m.range.last + 1) }.toList()
   if (tags.isEmpty()) return@flatMap emptyList()
   val body = line.substring(tags.last().range.last + 1).trim()
+  val (text, tr) = splitTr(body)
   tags.map { m ->
     val (mm, ss, frac) = m.destructured
-    val (text, tr) = splitTr(body)
     LrcLine(mm.toLong() * 60_000 + ss.toLong() * 1000 + frac.padEnd(3, '0').toLong(), text, tr)
   }
 }.sortedBy { it.ms }
 
-fun lrcStamp(ms: Long) = "[%02d:%02d.%02d]".format(ms / 60_000, ms / 1000 % 60, ms % 1000 / 10)
+fun lrcStamp(ms: Long) = "[%02d:%02d.%02d]".format(java.util.Locale.ROOT, ms / 60_000, ms / 1000 % 60, ms % 1000 / 10)
 
 fun mmss(ms: Long): String = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)

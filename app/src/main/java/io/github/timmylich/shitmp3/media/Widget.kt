@@ -37,7 +37,9 @@ class WidgetProvider : AppWidgetProvider() {
 }
 
 object Widget {
+  private var artwork: kotlinx.coroutines.Job? = null
   fun update(ctx: Context) {
+    artwork?.cancel()
     val app = ctx.applicationContext
     val manager = AppWidgetManager.getInstance(app)
     val ids = manager.getAppWidgetIds(ComponentName(app, WidgetProvider::class.java))
@@ -58,7 +60,7 @@ object Widget {
       setImageViewResource(R.id.w_cover, R.drawable.cover_placeholder)
     }
     manager.updateAppWidget(ids, v)
-    if (t != null) appScope.launch {
+    if (t != null) artwork = appScope.launch {
       val b = Covers.load(app, t, 240) ?: return@launch
       v.setImageViewBitmap(R.id.w_cover, b)
       manager.updateAppWidget(ids, v)

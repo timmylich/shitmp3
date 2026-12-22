@@ -4,6 +4,11 @@ package io.github.timmylich.shitmp3.lib
 import io.github.timmylich.shitmp3.tr
 
 import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.withPermit
+import java.net.HttpURLConnection
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +49,8 @@ class Job(val url: String, val title: String) {
   /** 0..1, or -1 while the stage has no percentage (extraction, conversion). */
   var progress by mutableStateOf(-1f)
   var status by mutableStateOf(tr("В очереди"))
+  var task: kotlinx.coroutines.Job? = null
+  var saving by mutableStateOf(false)
   var done by mutableStateOf(false)
   var failed by mutableStateOf(false)
 }
@@ -61,21 +68,31 @@ object Online {
   /** Unpacks Python/yt-dlp/ffmpeg once, then updates yt-dlp (sites break old versions often). */
   private suspend fun ensure(ctx: Context) = initLock.withLock {
     val app = ctx.applicationContext
-    if (!ready) withContext(Dispatchers.IO) {
-      state = tr("Подготовка загрузчика…")
-      YoutubeDL.getInstance().init(app)
-      FFmpeg.getInstance().init(app)
-      ready = true
-    }
-    if (!updated) {
+    if (ready && updated) return@withLock
+    try {
+      if (!ready) {
+        state = tr("Подготовка загрузчика…")
+        withContext(Dispatchers.IO) {
+          YoutubeDL.getInstance().init(app)
+          FFmpeg.getInstance().init(app)
+        }
+        ready = true
+      }
       state = tr("Обновление yt-dlp…")
-      withContext(Dispatchers.IO) { runCatching { YoutubeDL.getInstance().updateYoutubeDL(app, YoutubeDL.UpdateChannel.STABLE) } }
+      withContext(Dispatchers.IO) {
+        runCatching { YoutubeDL.getInstance().updateYoutubeDL(app, YoutubeDL.UpdateChannel.STABLE) }
+          .onFailure { Log.w("Online", "Using installed yt-dlp", it) }
+      }
       updated = true
+    } finally {
+      state = ""
     }
-    state = ""
   }
 
+  private fun JSONObject.pageUrl() = listOf(optString("webpage_url"), optString("url")).firstOrNull(::isUrl)
+
   suspend fun search(ctx: Context, source: String, query: String): List<Hit> {
+    require(SOURCES.any { it.first == source })
     ensure(ctx)
     return withContext(Dispatchers.IO) {
       val req = YoutubeDLRequest("${source}20:$query").apply {
@@ -83,11 +100,11 @@ object Online {
         addOption("-J")
       }
       val entries = JSONObject(YoutubeDL.getInstance().execute(req).out).optJSONArray("entries") ?: return@withContext emptyList()
-      (0 until entries.length()).map { entries.getJSONObject(it) }.mapNotNull { e ->
-        val url = e.optString("webpage_url").ifEmpty { e.optString("url") }.ifEmpty { return@mapNotNull null }
+      (0 until entries.length()).map { entries.optJSONObject(it) }.filterNotNull().mapNotNull { e ->
+        val url = e.pageUrl() ?: return@mapNotNull null
         // Flat results carry a thumbnails list (YouTube) or a single thumbnail; take a mid-size one.
         val thumbs = e.optJSONArray("thumbnails")
-        val thumb = thumbs?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optInt("width", 0) in 1..480 }.maxByOrNull { it.optInt("width") } ?: a.optJSONObject(a.length() - 1) }
+        val thumb = thumbs?.let { a -> (0 until a.length()).map { a.optJSONObject(it) }.filterNotNull().filter { it.optInt("width", 0) in 1..480 }.maxByOrNull { it.optInt("width") } ?: a.optJSONObject(a.length() - 1) }
           ?.optString("url").orEmpty().ifEmpty { e.optString("thumbnail") }
         Hit(url, e.optString("title"), e.optString("uploader").ifEmpty { e.optString("channel") }, e.optDouble("duration", 0.0).toInt(), thumb)
       }
@@ -98,24 +115,29 @@ object Online {
   fun isPlaylistUrl(url: String) = Regex("""soundcloud\.com/[^/]+/sets/|[?&]list=|/playlist""").containsMatchIn(url)
 
   /** Downloads every track of a playlist link into the library and gathers them in an app playlist of the same name. */
-  fun downloadPlaylist(ctx: Context, url: String) {
+  private fun downloadPlaylist(ctx: Context, url: String) {
     val app = ctx.applicationContext
     scope.launch {
       try {
         ensure(app)
         state = tr("Чтение плейлиста…")
-        val json = withContext(Dispatchers.IO) {
-          JSONObject(YoutubeDL.getInstance().execute(YoutubeDLRequest(url).apply { addOption("--flat-playlist"); addOption("-J") }).out)
+        val (playlistName, valid) = withContext(Dispatchers.IO) {
+          val json = JSONObject(YoutubeDL.getInstance().execute(YoutubeDLRequest(url).apply {
+            addOption("--flat-playlist")
+            addOption("-J")
+          }).out)
+          val entries = json.optJSONArray("entries") ?: error(tr("в плейлисте нет треков"))
+          val valid = (0 until entries.length()).mapNotNull { i ->
+            val e = entries.optJSONObject(i) ?: return@mapNotNull null
+            val link = e.pageUrl() ?: return@mapNotNull null
+            link to e.optString("title").ifBlank { link }
+          }
+          if (valid.isEmpty()) error(tr("в плейлисте нет треков"))
+          json.optString("title").ifBlank { tr("Плейлист") } to valid
         }
-        val entries = json.optJSONArray("entries") ?: error(tr("в плейлисте нет треков"))
-        val list = io.github.timmylich.shitmp3.data.Playlist(name = json.optString("title").ifBlank { tr("Плейлист") })
+        val list = io.github.timmylich.shitmp3.data.Playlist(name = playlistName)
         Store.savePlaylist(list)
-        for (i in 0 until entries.length()) {
-          val e = entries.getJSONObject(i)
-          val u = e.optString("webpage_url").ifEmpty { e.optString("url") }
-          if (u.isEmpty()) continue
-          download(app, u, e.optString("title").ifBlank { u }, list.id)
-        }
+        for ((link, title) in valid) download(app, link, title, list.id)
         state = ""
       } catch (e: Exception) {
         state = tr("Плейлист не прочитан: ") + (e.message?.lineSequence()?.lastOrNull { it.isNotBlank() } ?: e.javaClass.simpleName).take(140)
@@ -124,7 +146,7 @@ object Online {
   }
 
   /** Spotify gives no audio (DRM). Its track names are read from the public embed page and each track is fetched from YouTube. */
-  fun isSpotifyUrl(url: String) = url.contains("open.spotify.com/") || url.startsWith("spotify:")
+  fun isSpotifyUrl(url: String) = url.startsWith("spotify:") || runCatching { URL(url).host.equals("open.spotify.com", true) }.getOrDefault(false)
 
   /** [tracks]: artist to title. */
   class SpotifyList(val name: String, val album: Boolean, val tracks: List<Pair<String, String>>)
@@ -143,8 +165,8 @@ object Online {
     return SpotifyList(clean(e.optString("name").ifEmpty { e.optString("title") }), e.optString("type") == "album", tracks.filter { it.second.isNotEmpty() })
   }
 
-  // shortcut: the embed page lists at most ~100 tracks of a playlist; longer ones need the Spotify Web API with a client key.
-  fun downloadSpotify(ctx: Context, url: String) {
+  // The public embed only exposes the first part of long playlists.
+  private fun downloadSpotify(ctx: Context, url: String) {
     val app = ctx.applicationContext
     scope.launch {
       try {
@@ -155,7 +177,10 @@ object Online {
           c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
           c.connectTimeout = 15_000
           c.readTimeout = 15_000
-          try { parseSpotify(c.inputStream.bufferedReader().use { it.readText() }) } finally { c.disconnect() }
+          try {
+            check(c.responseCode in 200..299) { "HTTP ${c.responseCode}" }
+            parseSpotify(c.inputStream.bufferedReader().use { it.readLimited(8 * 1024 * 1024) })
+          } finally { c.disconnect() }
         }
         if (list.tracks.isEmpty()) error(tr("в плейлисте нет треков"))
         val pl = if (list.tracks.size > 1) io.github.timmylich.shitmp3.data.Playlist(name = list.name.ifBlank { "Spotify" }).also { Store.savePlaylist(it) } else null
@@ -178,54 +203,67 @@ object Online {
   /** [retag]: fixes the tags of the imported track (names from Spotify instead of the YouTube video's). */
   fun download(ctx: Context, url: String, title: String, playlistId: String? = null, retag: ((io.github.timmylich.shitmp3.data.Track) -> io.github.timmylich.shitmp3.data.Track)? = null) {
     val app = ctx.applicationContext
-    if (isSpotifyUrl(url)) return downloadSpotify(app, url)
-    if (playlistId == null && isPlaylistUrl(url)) return downloadPlaylist(app, url)
+    if (playlistId == null && retag == null && isSpotifyUrl(url)) return downloadSpotify(app, url)
+    if (playlistId == null && retag == null && isUrl(url) && isPlaylistUrl(url)) return downloadPlaylist(app, url)
     val job = Job(url, title)
     jobs.add(0, job)
-    scope.launch {
+    job.task = scope.launch {
       try {
-        job.status = tr("В очереди")
-        slots.acquire()
-        try { ensure(app) } catch (e: Exception) { slots.release(); throw e }
-        try {
-        job.status = tr("Получение данных…")
-        val dir = File(app.cacheDir, "dl/${job.id}").apply { mkdirs() }
-        try {
-          withContext(Dispatchers.IO) {
-            val req = YoutubeDLRequest(url).apply {
-              addOption("--no-playlist")
-              addOption("-x")
-              addOption("--audio-format", "mp3")
-              addOption("--audio-quality", "0")
-              addOption("--embed-metadata")
-              addOption("--embed-thumbnail")
-              addOption("--convert-thumbnails", "jpg")
-              // Artist only from "Artist - Title" in the video name, never the channel name.
-              addOption("--parse-metadata", ":(?P<meta_artist>)")
-              addOption("--parse-metadata", "title:(?P<meta_artist>.+?)\\s+[-–—]\\s+(?P<meta_title>.+)")
-              addOption("--newline")
-              addOption("-o", "${dir.absolutePath}/%(title).150B.%(ext)s")
+        require(isUrl(url) || (retag != null && url.startsWith("ytsearch1:")))
+        slots.withPermit {
+          ensure(app)
+          job.status = tr("Получение данных…")
+          val dir = File(app.cacheDir, "dl/${job.id}")
+          try {
+            val file = withContext(Dispatchers.IO) { extract(job, dir) }
+            job.saving = true
+            job.status = tr("Сохранение")
+            val t = importFile(app, file, url).let { t -> retag?.invoke(t)?.also { Store.saveTrack(it) } ?: t }
+            if (playlistId != null) Store.data.playlists.firstOrNull { it.id == playlistId }?.let { p ->
+              Store.savePlaylist(p.copy(trackIds = p.trackIds + t.id))
             }
-            YoutubeDL.getInstance().execute(req, job.id) { p, eta, line -> job.stage(p, eta, line) }
+            job.status = tr("Готово")
+            job.progress = 1f
+            job.done = true
+          } finally {
+            job.saving = false
+            withContext(NonCancellable + Dispatchers.IO) {
+              if (!dir.deleteRecursively()) Log.w("Online", "Temporary download cleanup failed")
+            }
           }
-          val file = dir.listFiles()?.firstOrNull { it.extension == "mp3" } ?: error(tr("файл не найден"))
-          job.status = tr("Сохранение")
-          val t = importFile(app, file, url).let { t -> retag?.invoke(t)?.also { Store.saveTrack(it) } ?: t }
-          if (playlistId != null) Store.data.playlists.firstOrNull { it.id == playlistId }?.let { p -> Store.savePlaylist(p.copy(trackIds = p.trackIds + t.id)) }
-          job.status = tr("Готово")
-          job.progress = 1f
-          job.done = true
-        } finally {
-          dir.deleteRecursively()
         }
-        } finally {
-          slots.release()
-        }
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         job.failed = true
         job.status = tr("Ошибка: ") + (e.message?.lineSequence()?.lastOrNull { it.isNotBlank() } ?: e.javaClass.simpleName).take(160)
+      } finally {
+        job.task = null
       }
     }
+  }
+
+  private fun extract(job: Job, dir: File): File {
+    check(dir.mkdirs())
+    val req = YoutubeDLRequest(job.url).apply {
+      addOption("--no-playlist")
+      addOption("-x")
+      addOption("--audio-format", "mp3")
+      addOption("--audio-quality", "0")
+      addOption("--embed-metadata")
+      addOption("--embed-thumbnail")
+      addOption("--convert-thumbnails", "jpg")
+      // Artist only from "Artist - Title" in the video name, never the channel name.
+      addOption("--parse-metadata", ":(?P<meta_artist>)")
+      addOption("--parse-metadata", "title:(?P<meta_artist>.+?)\\s+[-–—]\\s+(?P<meta_title>.+)")
+      addOption("--newline")
+      addOption("-o", "${dir.absolutePath}/%(title).150B.%(ext)s")
+    }
+    YoutubeDL.getInstance().execute(req, job.id) { p, eta, line ->
+      scope.launch { if (!job.saving && job.task?.isActive == true && !job.done) job.stage(p, eta, line) }
+    }
+    return dir.listFiles()?.firstOrNull { it.isFile && it.extension == "mp3" && it.length() > 0 }
+      ?: error(tr("файл не найден"))
   }
 
   /** Readable stage from yt-dlp's output line; percentage only while the file itself downloads. */
@@ -245,7 +283,7 @@ object Online {
   private class Stream(val url: String, val headers: Map<String, String>)
 
   /** Resolved stream links (they live for hours), shared by prefetch and preview. */
-  private val streams = HashMap<String, kotlinx.coroutines.Deferred<Stream>>()
+  private val streams = LinkedHashMap<String, kotlinx.coroutines.Deferred<Stream>>()
 
   /** android_vr gives direct links without deciphering YouTube's player script, the slow part on a phone; the default clients are the fallback. */
   private fun streamInfo(url: String, fast: Boolean) = YoutubeDL.getInstance().getInfo(YoutubeDLRequest(url).apply {
@@ -255,11 +293,14 @@ object Online {
   })
 
   private fun resolve(app: Context, url: String): kotlinx.coroutines.Deferred<Stream> = streams.getOrPut(url) {
-    scope.async(Dispatchers.IO) {
+    if (streams.size >= 32) streams.remove(streams.keys.first())
+    scope.async {
       ensure(app)
-      val info = runCatching { streamInfo(url, true) }.getOrNull()?.takeIf { it.url != null } ?: streamInfo(url, false)
-      Stream(info.url ?: error(tr("нет ссылки на поток")), info.httpHeaders ?: emptyMap())
-    }.also { d -> d.invokeOnCompletion { if (it != null) scope.launch { streams.remove(url) } } }
+      withContext(Dispatchers.IO) {
+        val info = runCatching { streamInfo(url, true) }.getOrNull()?.takeIf { it.url != null } ?: streamInfo(url, false)
+        Stream(info.url?.takeIf(::isUrl) ?: error(tr("нет ссылки на поток")), info.httpHeaders ?: emptyMap())
+      }
+    }.also { d -> d.invokeOnCompletion { if (it != null) scope.launch { streams.remove(url, d) } } }
   }
 
   /** Resolves the first results ahead of time, so tapping them starts almost at once. */
@@ -275,6 +316,7 @@ object Online {
   private var previewJob: kotlinx.coroutines.Job? = null
 
   /** Streams the hit without downloading it; the main player pauses meanwhile. Tapping the same hit again stops. */
+  @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
   fun preview(ctx: Context, hit: Hit) {
     val same = previewing == hit.url
     stopPreview()
@@ -288,25 +330,32 @@ object Online {
         val stream = info.url
         Playback.controller?.pause()
         val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(info.headers)
-        previewPlayer = ExoPlayer.Builder(app)
+        val player = ExoPlayer.Builder(app)
           .setMediaSourceFactory(DefaultMediaSourceFactory(http))
           .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
-          .build().apply {
-            setMediaItem(MediaItem.fromUri(stream))
-            addListener(object : Player.Listener {
-              override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) stopPreview() }
-              override fun onPlayerError(error: PlaybackException) { state = tr("Не удалось воспроизвести превью"); stopPreview() }
-            })
-            prepare()
-            play()
-          }
+          .build()
+        previewPlayer = player
+        player.apply {
+          setMediaItem(MediaItem.fromUri(stream))
+          addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) { if (previewPlayer === player && state == Player.STATE_ENDED) stopPreview() }
+            override fun onPlayerError(error: PlaybackException) {
+              if (previewPlayer !== player) return
+              streams.remove(hit.url)
+              state = tr("Не удалось воспроизвести превью")
+              stopPreview()
+            }
+          })
+          prepare()
+          play()
+        }
       } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
       } catch (e: Exception) {
         state = tr("Превью недоступно: ") + (e.message?.lineSequence()?.lastOrNull { it.isNotBlank() } ?: e.javaClass.simpleName).take(120)
-        previewing = null
+        stopPreview()
       } finally {
-        previewLoading = false
+        if (previewJob === coroutineContext[kotlinx.coroutines.Job]) previewLoading = false
       }
     }
   }
@@ -321,23 +370,58 @@ object Online {
   }
 
   fun cancel(job: Job) {
-    runCatching { YoutubeDL.getInstance().destroyProcessById(job.id) }
+    if (job.saving) return
+    job.task?.cancel()
+    if (!job.done && !job.failed) scope.launch(Dispatchers.IO) {
+      runCatching { YoutubeDL.getInstance().destroyProcessById(job.id) }
+        .onFailure { Log.w("Online", "Could not stop download", it) }
+    }
     jobs.remove(job)
   }
 }
 
-fun isUrl(s: String) = Regex("""^https?://\S+$""").matches(s.trim())
+fun isUrl(s: String): Boolean = runCatching {
+  val uri = java.net.URI(s.trim())
+  uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank() && uri.userInfo == null
+}.getOrDefault(false)
+
+internal fun java.io.Reader.readLimited(limit: Int): String = buildString {
+  val buffer = CharArray(DEFAULT_BUFFER_SIZE)
+  while (true) {
+    val count = read(buffer)
+    if (count < 0) break
+    require(count <= limit - length) { "Response too large" }
+    append(buffer, 0, count)
+  }
+}
 
 /** Small in-memory cache of search-result thumbnails. */
 object Thumbs {
   private val cache = LruCache<String, Bitmap>(80)
 
   suspend fun load(url: String): Bitmap? = withContext(Dispatchers.IO) {
-    if (url.isEmpty()) return@withContext null
+    if (!isUrl(url)) return@withContext null
     cache.get(url)?.let { return@withContext it }
     runCatching {
-      val c = URL(url).openConnection().apply { connectTimeout = 8000; readTimeout = 8000 }
-      c.getInputStream().use { BitmapFactory.decodeStream(it) }
+      val c = URL(url).openConnection() as HttpURLConnection
+      try {
+        c.connectTimeout = 8000
+        c.readTimeout = 8000
+        if (c.responseCode !in 200..299) return@runCatching null
+        val limit = 4 * 1024 * 1024
+        val bytes = c.inputStream.use { input ->
+          val out = java.io.ByteArrayOutputStream()
+          val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+          while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            if (n > limit - out.size()) return@runCatching null
+            out.write(buffer, 0, n)
+          }
+          out.toByteArray()
+        }
+        Covers.decode(256) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
+      } finally { c.disconnect() }
     }.getOrNull()?.also { cache.put(url, it) }
   }
 }

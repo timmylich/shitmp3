@@ -1,4 +1,3 @@
-/** Settings: library, equalizer, design, support, about; plus the support prompt. */
 package io.github.timmylich.shitmp3.ui
 
 import androidx.compose.material.icons.rounded.Backup
@@ -7,11 +6,7 @@ import io.github.timmylich.shitmp3.ui.AlertButton
 import io.github.timmylich.shitmp3.data.AppData
 import io.github.timmylich.shitmp3.tr
 
-import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,7 +21,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,21 +29,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,16 +56,12 @@ import androidx.compose.ui.res.painterResource
 import io.github.timmylich.shitmp3.R
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import io.github.timmylich.shitmp3.data.Store
-import io.github.timmylich.shitmp3.data.pendingMilestone
 import io.github.timmylich.shitmp3.lib.treeToFolder
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Code
@@ -92,6 +70,7 @@ import io.github.timmylich.shitmp3.lib.appScope
 import io.github.timmylich.shitmp3.lib.hasAudioPermission
 import io.github.timmylich.shitmp3.lib.scanFolder
 import io.github.timmylich.shitmp3.lib.setCover
+import io.github.timmylich.shitmp3.lib.readLimited
 import androidx.activity.result.PickVisualMediaRequest
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -103,20 +82,8 @@ private val BACKGROUNDS get() = listOf("gradient" to tr("Градиент"), "co
 
 const val REPO_URL = "https://github.com/timmylich/shitmp3"
 const val TELEGRAM_URL = "https://t.me/shitmp3"
-private const val TRIBUTE_TELEGRAM_URL = "https://t.me/tribute/app?startapp=dRVs"
-private const val TRIBUTE_WEB_URL = "https://web.tribute.tg/d/RVs"
-
-private data class Wallet(val name: String, val networks: String, val address: String)
-
-private val WALLETS get() = listOf(
-  Wallet("EVM", "Ethereum · BNB Chain · Base · Arbitrum · Optimism · Polygon", "0xe790989b801ddbc706f391b10bec0e6c1a1fd334"),
-  Wallet("Solana", "SOL, USDC, USDT", "HJq4ocLn8eua95WKQs82N4hZ2S7VABANefTrSoUqo6rb"),
-  Wallet("TRON", "TRX, USDT TRC-20", "TMKejJ5a5unasnZiVZ1Vz8GvkXsDj7mvPE"),
-  Wallet("TON", tr("TON · Gram (кошелёк W5)"), "UQCOymZAvj5ho73JlD1s1-qo-pD-bqIQ-H_Y4FEjX7Sp68rI"),
-)
-
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
   Text(title, Modifier.padding(start = 32.dp, top = 24.dp, bottom = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
   Column(
     Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(Fill, RoundedCornerShape(14.dp)).padding(16.dp),
@@ -132,7 +99,7 @@ fun SettingsScreen() {
   val rescan = {
     val before = Store.data.tracks.size
     appScope.launch {
-      scanFolder(ctx.applicationContext)
+      if (!scanFolder(ctx.applicationContext)) return@launch
       Toast.makeText(ctx, if (hasAudioPermission(ctx)) tr("Треков в библиотеке: {0} (новых: {1})", Store.data.tracks.size, (Store.data.tracks.size - before).coerceAtLeast(0)) else tr("Нет доступа к музыке: разрешите его в настройках Android"), Toast.LENGTH_LONG).show()
     }
     Unit
@@ -142,41 +109,6 @@ fun SettingsScreen() {
   var shortcutIcon by remember { mutableStateOf<Bitmap?>(null) }
   val pickShortcutIcon = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
     if (uri != null) scope.launch { shortcutIcon = squareIcon(ctx, uri) }
-  }
-  val pickBg = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-    if (uri != null) scope.launch {
-      val path = setCover(ctx, io.github.timmylich.shitmp3.data.Track(id = "background", uri = "", title = "", cover = s.bgImage), uri)
-      Store.settings { it.copy(background = "image", bgImage = path) }
-    }
-  }
-  val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-    if (uri != null) appScope.launch {
-      val ok = runCatching { withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Store.exportJson().toByteArray()) } } }.isSuccess
-      Toast.makeText(ctx, if (ok) tr("Резервная копия сохранена") else tr("Не удалось сохранить файл"), Toast.LENGTH_SHORT).show()
-    }
-  }
-  var restoring by remember { mutableStateOf<AppData?>(null) }
-  val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    if (uri != null) appScope.launch {
-      runCatching { withContext(Dispatchers.IO) { Store.parseBackup(ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }) } }
-        .onSuccess { restoring = it }
-        .onFailure { Toast.makeText(ctx, tr("Это не резервная копия Shit MP3"), Toast.LENGTH_LONG).show() }
-    }
-  }
-  restoring?.let { d ->
-    IosAlert(
-      tr("Восстановить из копии?"), tr("Треков: {0}, плейлистов: {1}. Текущая библиотека и настройки заменятся.", d.tracks.size, d.playlists.size), { restoring = null },
-      listOf(
-        AlertButton(tr("Отмена")) { restoring = null },
-        AlertButton(tr("Восстановить"), bold = true) {
-          restoring = null
-          Store.replace(d)
-          io.github.timmylich.shitmp3.I18n.lang = io.github.timmylich.shitmp3.I18n.resolve(d.settings.language)
-          Fx.apply(); Fx.applyTrack()
-          rescan()
-        },
-      ),
-    )
   }
   val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
     if (tree == null) return@rememberLauncherForActivityResult
@@ -202,97 +134,8 @@ fun SettingsScreen() {
         Store.update { it.copy(hidden = emptyList()) }; rescan()
       }
     }
-    Section(tr("Эквалайзер")) {
-      Toggle(tr("Включить"), null, s.eqOn) { v -> Store.settings { it.copy(eqOn = v) }; Fx.apply() }
-      if (Fx.bands.isEmpty()) Text(tr("Начните воспроизведение, чтобы настроить эквалайзер."), fontSize = 13.sp, color = Dim)
-      if (Fx.presets.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((i, name) in Fx.presets.withIndex()) Text(
-          name, Modifier.clip(RoundedCornerShape(16.dp)).background(Fill).clickable { Fx.usePreset(i); Store.settings { it.copy(eqOn = true) }; Fx.apply() }.padding(horizontal = 14.dp, vertical = 7.dp),
-          fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-        )
-      }
-      // Dragging changes the live equalizer only; the settings file is written when the finger lifts.
-      var live by remember(s.eqLevels, Fx.bands) { mutableStateOf(Fx.bands.indices.map { s.eqLevels.getOrElse(it) { 0 } }) }
-      for ((i, band) in Fx.bands.withIndex()) {
-        val level = live[i]
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(if (band.hz >= 1000) tr("{0} кГц", band.hz / 1000) else tr("{0} Гц", band.hz), Modifier.width(64.dp), fontSize = 13.sp)
-          Slider(
-            level.toFloat(), { v ->
-              val mb = (v / 100f).roundToInt() * 100 // whole dB
-              if (mb != level) { live = live.toMutableList().also { it[i] = mb }; Fx.setBand(i, mb) }
-            }, Modifier.weight(1f),
-            valueRange = Fx.range.first.toFloat()..Fx.range.last.toFloat(),
-            onValueChangeFinished = { Store.settings { it.copy(eqLevels = live, eqOn = true) }; Fx.apply() },
-          )
-          Text(tr("%+d дБ").format(level / 100), Modifier.width(52.dp), fontSize = 12.sp, textAlign = TextAlign.End)
-        }
-      }
-      if (Fx.bands.isNotEmpty()) TextAction(tr("Сбросить")) { Store.settings { it.copy(eqLevels = Fx.bands.map { 0 }) }; Fx.apply() }
-    }
-    Section(tr("Дизайн")) {
-      Text(tr("Акцентный цвет"))
-      // Palette: 2 rows of round swatches; the ring marks the current one.
-      for (row in ACCENTS.indices.chunked(8)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        for (i in row) {
-          val on = s.accentHue < 0f && s.accent == i
-          Box(
-            Modifier.size(32.dp).clip(CircleShape).background(ACCENTS[i])
-              .border(if (on) 3.dp else 0.dp, if (on) Color.White else Color.Transparent, CircleShape)
-              .clickable { Store.settings { it.copy(accent = i, accentHue = -1f) } },
-          )
-        }
-      }
-      var hue by remember(s.accentHue) { mutableStateOf(s.accentHue.coerceAtLeast(0f)) }
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(tr("Свой оттенок"), Modifier.weight(1f), fontSize = 15.sp)
-        Box(Modifier.size(22.dp).clip(CircleShape).background(Color.hsv(hue % 360f, 0.72f, 1f)))
-      }
-      // Rainbow track so the slider shows what each position gives.
-      Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f % 360f, 0.72f, 1f) })))
-      IosSlider(hue, { hue = it }, 0f..359f, onDone = { Store.settings { it.copy(accentHue = hue) } })
-      Text(tr("Фон приложения"))
-      Segmented(BACKGROUNDS, if (s.background == "image" && s.bgImage == null) "gradient" else s.background, Modifier.fillMaxWidth()) { id ->
-        if (id == "image") pickBg.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        else Store.settings { it.copy(background = id) }
-      }
-      if (s.background == "image" && s.bgImage != null) PillButton(tr("Другая картинка"), null, Modifier.fillMaxWidth()) {
-        pickBg.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-      }
-      if (s.background == "gradient") {
-        Text(tr("Градиент"))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          val accent = MaterialTheme.colorScheme.primary
-          for ((i, g) in GRADIENTS.withIndex()) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            GradientCanvas(
-              gradientColors(i, accent), 1f, 0f,
-              Modifier.size(58.dp).clip(RoundedCornerShape(14.dp))
-                .border(2.5.dp, if (s.gradientPreset == i) Color.White else Color.Transparent, RoundedCornerShape(14.dp))
-                .clickable { Store.settings { it.copy(gradientPreset = i) } },
-            )
-            Text(g.first, Modifier.padding(top = 4.dp), fontSize = 11.sp, color = if (s.gradientPreset == i) Color.White else Dim)
-          }
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            GradientCanvas(
-              gradientColors(CUSTOM_GRADIENT, accent), 1f, 0f,
-              Modifier.size(58.dp).clip(RoundedCornerShape(14.dp))
-                .border(2.5.dp, if (s.gradientPreset == CUSTOM_GRADIENT) Color.White else Color.Transparent, RoundedCornerShape(14.dp))
-                .clickable { Store.settings { it.copy(gradientPreset = CUSTOM_GRADIENT) } },
-            )
-            Text(tr("Свой"), Modifier.padding(top = 4.dp), fontSize = 11.sp, color = if (s.gradientPreset == CUSTOM_GRADIENT) Color.White else Dim)
-          }
-        }
-        if (s.gradientPreset == CUSTOM_GRADIENT) CustomGradientEditor(s.gradientCustom)
-        var strength by remember(s.gradientStrength) { mutableStateOf(s.gradientStrength) }
-        Row {
-          Text(tr("Яркость"), Modifier.weight(1f))
-          Text("${(strength * 100).roundToInt()}%", color = Dim)
-        }
-        IosSlider(strength, { strength = it; Store.settings { s2 -> s2.copy(gradientStrength = it) } }, 0.1f..1f)
-        Toggle(tr("Плавное движение"), tr("Пятна градиента медленно плывут"), s.gradientMotion) { v -> Store.settings { it.copy(gradientMotion = v) } }
-      }
-      Toggle(tr("Живой фон плеера"), tr("Переливающийся градиент из цветов обложки"), s.gradient) { v -> Store.settings { it.copy(gradient = v) } }
-    }
+    EqualizerSection()
+    DesignSection()
     Section(tr("Язык")) {
       Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((code, name) in listOf("" to tr("Как в системе")) + io.github.timmylich.shitmp3.LANGUAGES) {
@@ -367,23 +210,173 @@ fun SettingsScreen() {
         }
       }
     }
-    Section(tr("Данные")) {
-      Text(tr("Библиотека, плейлисты, тексты, обрезка и настройки в одном файле. Сами треки в него не входят: они лежат в папке библиотеки."), fontSize = 13.sp, color = Dim)
-      PillButton(tr("Сохранить резервную копию"), Icons.Rounded.Backup, Modifier.fillMaxWidth()) {
-        backup.launch("shitmp3-backup-${java.time.LocalDate.now()}.json")
-      }
-      PillButton(tr("Восстановить из копии"), Icons.Rounded.SettingsBackupRestore, Modifier.fillMaxWidth()) { restore.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }
-    }
+    BackupSection(rescan)
     Section(tr("Поддержать проект")) {
       Text(tr("Shit MP3 — бесплатный плеер с открытым кодом, без рекламы и трекеров. Если он вам нравится:"), color = Color.White.copy(alpha = 0.7f))
       SupportButtons()
     }
     Section(tr("О приложении")) {
-      Text("Shit MP3 ${versionName(ctx)}", fontWeight = FontWeight.Bold)
-      Text(tr("Открытый код, лицензия AGPL-3.0. Никакой аналитики: сеть нужна только для поиска и скачивания треков и для поиска текстов песен."), fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f))
+      Text("Shit MP3 ${remember(ctx) { versionName(ctx) }}", fontWeight = FontWeight.Bold)
+      Text(tr("Открытый код, лицензия AGPL-3.0. Без аналитики. Сеть используется для поиска, превью, скачивания, обновления yt-dlp и поиска текстов."), fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f))
       PillButton(tr("Исходный код на GitHub"), Icons.Rounded.Code, Modifier.fillMaxWidth()) { openUrl(ctx, REPO_URL) }
     }
     BottomSpace()
+  }
+}
+
+@Composable
+private fun EqualizerSection() {
+  val s = Store.data.settings
+  Section(tr("Эквалайзер")) {
+    Toggle(tr("Включить"), null, s.eqOn) { v -> Store.settings { it.copy(eqOn = v) }; Fx.apply() }
+    if (Fx.bands.isEmpty()) Text(tr("Начните воспроизведение, чтобы настроить эквалайзер."), fontSize = 13.sp, color = Dim)
+    if (Fx.presets.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      for ((i, name) in Fx.presets.withIndex()) Text(
+        name, Modifier.clip(RoundedCornerShape(16.dp)).background(Fill).clickable { Fx.usePreset(i); Store.settings { it.copy(eqOn = true, eqPreset = i) }; Fx.apply() }.padding(horizontal = 14.dp, vertical = 7.dp),
+        fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+      )
+    }
+    // Dragging changes the live equalizer only; the settings file is written when the finger lifts.
+    var live by remember(s.eqLevels, Fx.bands) { mutableStateOf(Fx.bands.indices.map { s.eqLevels.getOrElse(it) { 0 } }) }
+    for ((i, band) in Fx.bands.withIndex()) {
+      val level = live[i]
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (band.hz >= 1000) tr("{0} кГц", band.hz / 1000) else tr("{0} Гц", band.hz), Modifier.width(64.dp), fontSize = 13.sp)
+        Slider(
+          level.toFloat(), { v ->
+            val mb = (v / 100f).roundToInt() * 100 // whole dB
+            if (mb != level) { live = live.toMutableList().also { it[i] = mb }; Fx.setBand(i, mb) }
+          }, Modifier.weight(1f),
+          valueRange = Fx.range.first.toFloat()..Fx.range.last.toFloat(),
+          onValueChangeFinished = { Store.settings { it.copy(eqLevels = live, eqOn = true, eqPreset = -1) }; Fx.apply() },
+        )
+        Text(tr("%+d дБ").format(level / 100), Modifier.width(52.dp), fontSize = 12.sp, textAlign = TextAlign.End)
+      }
+    }
+    if (Fx.bands.isNotEmpty()) TextAction(tr("Сбросить")) { Store.settings { it.copy(eqLevels = Fx.bands.map { 0 }, eqPreset = -1) }; Fx.apply() }
+  }
+}
+
+@Composable
+private fun DesignSection() {
+  val s = Store.data.settings
+  val ctx = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val pickBg = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    if (uri != null) scope.launch {
+      val path = setCover(ctx, uri) ?: return@launch
+      Store.settings { it.copy(background = "image", bgImage = path) }
+    }
+  }
+  Section(tr("Дизайн")) {
+    Text(tr("Акцентный цвет"))
+    // Palette: 2 rows of round swatches; the ring marks the current one.
+    for (row in ACCENTS.indices.chunked(8)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+      for (i in row) {
+        val on = s.accentHue < 0f && s.accent == i
+        Box(
+          Modifier.size(32.dp).clip(CircleShape).background(ACCENTS[i])
+            .border(if (on) 3.dp else 0.dp, if (on) Color.White else Color.Transparent, CircleShape)
+            .clickable { Store.settings { it.copy(accent = i, accentHue = -1f) } },
+        )
+      }
+    }
+    var hue by remember(s.accentHue) { mutableStateOf(s.accentHue.coerceAtLeast(0f)) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Text(tr("Свой оттенок"), Modifier.weight(1f), fontSize = 15.sp)
+      Box(Modifier.size(22.dp).clip(CircleShape).background(Color.hsv(hue % 360f, 0.72f, 1f)))
+    }
+    // Rainbow track so the slider shows what each position gives.
+    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f % 360f, 0.72f, 1f) })))
+    IosSlider(hue, { hue = it }, 0f..359f, onDone = { Store.settings { it.copy(accentHue = hue) } })
+    Text(tr("Фон приложения"))
+    Segmented(BACKGROUNDS, if (s.background == "image" && s.bgImage == null) "gradient" else s.background, Modifier.fillMaxWidth()) { id ->
+      if (id == "image") pickBg.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+      else Store.settings { it.copy(background = id) }
+    }
+    if (s.background == "image" && s.bgImage != null) PillButton(tr("Другая картинка"), null, Modifier.fillMaxWidth()) {
+      pickBg.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+    if (s.background == "gradient") {
+      Text(tr("Градиент"))
+      Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val accent = MaterialTheme.colorScheme.primary
+        for ((i, g) in GRADIENTS.withIndex()) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          GradientCanvas(
+            gradientColors(i, accent), 1f, 0f,
+            Modifier.size(58.dp).clip(RoundedCornerShape(14.dp))
+              .border(2.5.dp, if (s.gradientPreset == i) Color.White else Color.Transparent, RoundedCornerShape(14.dp))
+              .clickable { Store.settings { it.copy(gradientPreset = i) } },
+          )
+          Text(g.first, Modifier.padding(top = 4.dp), fontSize = 11.sp, color = if (s.gradientPreset == i) Color.White else Dim)
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          GradientCanvas(
+            gradientColors(CUSTOM_GRADIENT, accent), 1f, 0f,
+            Modifier.size(58.dp).clip(RoundedCornerShape(14.dp))
+              .border(2.5.dp, if (s.gradientPreset == CUSTOM_GRADIENT) Color.White else Color.Transparent, RoundedCornerShape(14.dp))
+              .clickable { Store.settings { it.copy(gradientPreset = CUSTOM_GRADIENT) } },
+          )
+          Text(tr("Свой"), Modifier.padding(top = 4.dp), fontSize = 11.sp, color = if (s.gradientPreset == CUSTOM_GRADIENT) Color.White else Dim)
+        }
+      }
+      if (s.gradientPreset == CUSTOM_GRADIENT) CustomGradientEditor(s.gradientCustom)
+      var strength by remember(s.gradientStrength) { mutableStateOf(s.gradientStrength) }
+      Row {
+        Text(tr("Яркость"), Modifier.weight(1f))
+        Text("${(strength * 100).roundToInt()}%", color = Dim)
+      }
+      IosSlider(strength, { strength = it; Store.settings { s2 -> s2.copy(gradientStrength = it) } }, 0.1f..1f)
+      Toggle(tr("Плавное движение"), tr("Пятна градиента медленно плывут"), s.gradientMotion) { v -> Store.settings { it.copy(gradientMotion = v) } }
+    }
+    Toggle(tr("Живой фон плеера"), tr("Переливающийся градиент из цветов обложки"), s.gradient) { v -> Store.settings { it.copy(gradient = v) } }
+  }
+}
+
+@Composable
+private fun BackupSection(rescan: () -> Unit) {
+  val ctx = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    if (uri != null) scope.launch {
+      val ok = runCatching {
+        withContext(Dispatchers.IO) {
+          val bytes = Store.exportJson().toByteArray()
+          ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) }
+        }
+      }.isSuccess
+      Toast.makeText(ctx, if (ok) tr("Резервная копия сохранена") else tr("Не удалось сохранить файл"), Toast.LENGTH_SHORT).show()
+    }
+  }
+  var restoring by remember { mutableStateOf<AppData?>(null) }
+  val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) scope.launch {
+      runCatching { withContext(Dispatchers.IO) { Store.parseBackup(ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readLimited(Store.MAX_BACKUP_CHARS) }) } }
+        .onSuccess { restoring = it }
+        .onFailure { Toast.makeText(ctx, tr("Это не резервная копия Shit MP3"), Toast.LENGTH_LONG).show() }
+    }
+  }
+  restoring?.let { d ->
+    IosAlert(
+      tr("Восстановить из копии?"), tr("Треков: {0}, плейлистов: {1}. Текущая библиотека и настройки заменятся.", d.tracks.size, d.playlists.size), { restoring = null },
+      listOf(
+        AlertButton(tr("Отмена")) { restoring = null },
+        AlertButton(tr("Восстановить"), bold = true) {
+          restoring = null
+          Store.replace(d)
+          io.github.timmylich.shitmp3.I18n.lang = io.github.timmylich.shitmp3.I18n.resolve(d.settings.language)
+          Fx.apply(); Fx.applyTrack()
+          rescan()
+        },
+      ),
+    )
+  }
+  Section(tr("Данные")) {
+    Text(tr("Библиотека, плейлисты, тексты, обрезка и настройки в одном файле. Сами треки в него не входят: они лежат в папке библиотеки."), fontSize = 13.sp, color = Dim)
+    PillButton(tr("Сохранить резервную копию"), Icons.Rounded.Backup, Modifier.fillMaxWidth()) {
+      backup.launch("shitmp3-backup-${java.time.LocalDate.now()}.json")
+    }
+    PillButton(tr("Восстановить из копии"), Icons.Rounded.SettingsBackupRestore, Modifier.fillMaxWidth()) { restore.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }
   }
 }
 
@@ -396,7 +389,8 @@ private val ICON_PREVIEWS = mapOf(
 /** Exactly one launcher alias enabled; DONT_KILL_APP keeps the app running while the launcher refreshes. */
 private fun setIcon(ctx: Context, id: String) {
   val pm = ctx.packageManager
-  for ((other, _) in ICONS) pm.setComponentEnabledSetting(
+  // Keep a working launcher entry even if the process stops between calls.
+  for ((other, _) in ICONS.sortedByDescending { it.first == id }) pm.setComponentEnabledSetting(
     ComponentName(ctx, "io.github.timmylich.shitmp3.Icon_$other"),
     if (other == id) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
     PackageManager.DONT_KILL_APP,
@@ -407,7 +401,9 @@ private fun setIcon(ctx: Context, id: String) {
 /** Picked image → 432 px square (adaptive icon size), centre-cropped. */
 private suspend fun squareIcon(ctx: Context, uri: android.net.Uri): Bitmap? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
   runCatching {
-    val src = ctx.contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it) }
+    val src = io.github.timmylich.shitmp3.lib.Covers.decode(512) { options ->
+      ctx.contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, options) }
+    } ?: return@runCatching null
     val side = minOf(src.width, src.height)
     val crop = Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
     Bitmap.createScaledBitmap(crop, 432, 432, true)
@@ -448,71 +444,3 @@ private fun CustomGradientEditor(colors: List<Long>) {
 }
 
 private fun versionName(ctx: Context) = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty()
-
-@Composable
-private fun SupportButtons(then: () -> Unit = {}) {
-  val ctx = LocalContext.current
-  PillButton(tr("Поставить звезду на GitHub"), Icons.Rounded.Star, Modifier.fillMaxWidth()) { then(); openUrl(ctx, REPO_URL) }
-  PillButton(tr("Пожертвовать"), Icons.Rounded.Favorite, Modifier.fillMaxWidth(), filled = true) { then(); Nav.push(Route.Support) }
-  PillButton(tr("Подписаться на канал"), Icons.AutoMirrored.Rounded.Send, Modifier.fillMaxWidth()) { then(); openUrl(ctx, TELEGRAM_URL) }
-}
-
-@Composable
-fun SupportScreen() {
-  val ctx = LocalContext.current
-  var copied by remember { mutableStateOf<String?>(null) }
-  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-    Header(tr("Пожертвовать"), back = true)
-    Section("Tribute") {
-      Text(tr("Карта или звёзды Telegram, разово или ежемесячно."), fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f))
-      PillButton(tr("Через Telegram"), Icons.AutoMirrored.Rounded.Send, Modifier.fillMaxWidth(), filled = true) { openUrl(ctx, TRIBUTE_TELEGRAM_URL) }
-      PillButton(tr("Через сайт"), Icons.Rounded.Language, Modifier.fillMaxWidth()) { openUrl(ctx, TRIBUTE_WEB_URL) }
-    }
-    Section(tr("Криптовалюта")) {
-      Text(tr("Нажмите на адрес, чтобы скопировать."), fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f))
-      for (w in WALLETS) Column(
-        Modifier.fillMaxWidth().background(Fill, RoundedCornerShape(14.dp)).clickable {
-          (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(w.name, w.address))
-          copied = w.name
-        }.padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(w.name, Modifier.weight(1f), fontWeight = FontWeight.Bold)
-          Icon(Icons.Rounded.ContentCopy, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-        }
-        Text(w.networks, fontSize = 12.sp, color = Color.White.copy(alpha = 0.55f))
-        Text(if (copied == w.name) tr("Скопировано") else w.address, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-      }
-      Text(tr("Один EVM-адрес работает во всех EVM-сетях."), fontSize = 11.sp, color = Color.White.copy(alpha = 0.45f))
-    }
-    BottomSpace()
-  }
-}
-
-/** Support request on usage-day milestones. */
-@Composable
-fun DonationPrompt() {
-  val d = Store.data
-  val milestone = pendingMilestone(d.meta.usageDays.size, d.meta.donationShown) ?: return
-  val close = { Store.markDonationShown(milestone) }
-  Dialog(onDismissRequest = close) {
-    Column(
-      Modifier.fillMaxWidth().heightIn(max = 640.dp).background(Color(0xFF242426), RoundedCornerShape(24.dp)).padding(24.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      Icon(Icons.Rounded.Favorite, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
-      Text(tr("Вы слушаете музыку с Shit MP3 уже {0} {1}!", milestone, days(milestone)), fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-      Text(tr("Плеер бесплатный и с открытым кодом. Звезда на GitHub, подписка на канал или донат помогают развивать его дальше."), textAlign = TextAlign.Center, color = Color.White.copy(alpha = 0.7f))
-      SupportButtons(close)
-      TextAction(tr("Позже"), onClick = close)
-    }
-  }
-}
-
-private fun days(n: Int) = when {
-  n % 100 in 11..14 -> tr("дней")
-  n % 10 == 1 -> tr("день")
-  n % 10 in 2..4 -> tr("дня")
-  else -> tr("дней")
-}

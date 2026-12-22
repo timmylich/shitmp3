@@ -1,5 +1,5 @@
 <resources>
-  <string name="app_name">Shit MP3</string>
+  <string name="app_name" translatable="false">Shit MP3</string>
   <string name="widget_description">Now playing with play, back and forward</string>
   <string name="w_prev">Previous</string>
   <string name="w_play">Play / pause</string>

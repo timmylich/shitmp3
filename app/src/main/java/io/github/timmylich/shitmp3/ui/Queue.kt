@@ -115,8 +115,10 @@ fun QueueSheet() {
   val t = lerp(from.top, top, k)
   val b = from.bottom
   val cur = Store.track(Playback.currentId)
-  val all = Store.data.tracks.associateBy { it.id }
-  val next = Playback.queue.mapNotNull { all[it] }
+  val all = remember(Store.data.tracks) { Store.data.tracks.associateBy { it.id } }
+  val next = remember(Playback.queue, all) {
+    Playback.queue.mapIndexedNotNull { i, id -> all[id]?.let { IndexedValue(i, it) } }
+  }
 
   Box(Modifier.fillMaxSize().graphicsLayer { alpha = k }.background(Color.Black.copy(alpha = 0.45f)).clickable(remember { MutableInteractionSource() }, null) { QueueUi.hide() })
   Column(
@@ -146,11 +148,13 @@ fun QueueSheet() {
       val rowPx = with(d) { 58.dp.toPx() }
       var from by remember { mutableStateOf<Int?>(null) }
       var dy by remember { mutableFloatStateOf(0f) }
-      val target = from?.let { (it + (dy / rowPx).roundToInt()).coerceIn(0, next.lastIndex) }
-      // shortcut: no auto-scroll while dragging past the visible rows; add it if long queues get reordered often.
+      fun destination() = from?.takeIf { it in next.indices }?.let {
+        (it + (dy / rowPx).roundToInt()).coerceIn(0, next.lastIndex)
+      }
+      val target = destination()
       LazyColumn {
-        items(next.size, key = { "${next[it].id}#$it" }) { i ->
-          val tr = next[i]
+        items(next.size, key = { "${next[it].value.id}#$it" }) { i ->
+          val tr = next[i].value
           val f = from
           val shift = when {
             f == null || target == null -> 0f
@@ -163,16 +167,16 @@ fun QueueSheet() {
             Modifier.fillMaxWidth().height(58.dp).zIndex(if (i == f) 1f else 0f)
               .graphicsLayer { translationY = shift; if (i == f) { scaleX = 1.03f; scaleY = 1.03f; shadowElevation = 12.dp.toPx() } }
               .background(if (i == f) Color(0xFF2C2C30) else Color.Transparent)
-              .clickable { Playback.jumpTo(tr.id) }.padding(end = 16.dp),
+              .clickable { Playback.jumpTo(next[i].index, tr.id) }.padding(end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             // Drag zone on the left edge.
             Box(
               Modifier.width(44.dp).fillMaxHeight().then(
-                Modifier.pointerInput(i, next.size) {
+                Modifier.pointerInput(i, next, rowPx) {
                   detectDragGestures(
                     onDragStart = { from = i; dy = 0f },
-                    onDragEnd = { target?.let { t -> if (t != i) Playback.moveInQueue(i, t) }; from = null; dy = 0f },
+                    onDragEnd = { destination()?.let { t -> if (t != i) Playback.moveInQueue(next[i].index, next[t].index) }; from = null; dy = 0f },
                     onDragCancel = { from = null; dy = 0f },
                   ) { ch, amount -> ch.consume(); dy += amount.y }
                 },

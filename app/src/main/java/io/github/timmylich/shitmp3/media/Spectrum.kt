@@ -2,6 +2,7 @@ package io.github.timmylich.shitmp3.media
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.audio.AudioProcessor.StreamMetadata
 import androidx.media3.common.audio.AudioProcessor.UnhandledAudioFormatException
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
@@ -20,7 +21,9 @@ class SpectrumTap : BaseAudioProcessor() {
   @Volatile var active = false
 
   /** Band levels 0..1, low to high; the UI reads them every frame. */
-  val bands = FloatArray(BANDS)
+  private val bands = FloatArray(BANDS)
+  private val levels = FloatArray(BANDS)
+  fun readBands(out: FloatArray) = synchronized(bands) { bands.copyInto(out) }
 
   private var channels = 2
   private var rate = 44100
@@ -30,9 +33,7 @@ class SpectrumTap : BaseAudioProcessor() {
   private var fill = 0
 
   override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
-    if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw UnhandledAudioFormatException(inputAudioFormat)
-    channels = inputAudioFormat.channelCount
-    rate = inputAudioFormat.sampleRate
+    if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 0 || inputAudioFormat.sampleRate <= 0) throw UnhandledAudioFormatException(inputAudioFormat)
     return inputAudioFormat
   }
 
@@ -61,11 +62,18 @@ class SpectrumTap : BaseAudioProcessor() {
       var m = 0.0
       for (i in lo until hi) m = maxOf(m, hypot(re[i], im[i]))
       val db = 20 * log10(m / (N / 4) + 1e-9)
-      bands[k] = ((db + 60) / 60).toFloat().coerceIn(0f, 1f)
+      levels[k] = ((db + 60) / 60).toFloat().coerceIn(0f, 1f)
     }
+    synchronized(bands) { levels.copyInto(bands) }
   }
 
-  override fun onReset() { bands.fill(0f); fill = 0 }
+  override fun onFlush(streamMetadata: StreamMetadata) {
+    synchronized(bands) { bands.fill(0f) }
+    fill = 0
+    if (inputAudioFormat.sampleRate <= 0) return
+    channels = inputAudioFormat.channelCount
+    rate = inputAudioFormat.sampleRate
+  }
 
   companion object {
     const val BANDS = 28
