@@ -6,11 +6,11 @@ Thanks for helping! Issues and pull requests in English or Russian are fine.
 
 - For anything bigger than a small fix, open an issue first so we agree on the approach.
 - Keep changes focused: one fix or feature per pull request.
-- Run `./gradlew testDebugUnitTest assembleDebug` before pushing; CI runs the same.
+- Run `./gradlew testDebugUnitTest lintDebug assembleDebug` before pushing; CI runs the same.
 
 ## Code
 
-- Kotlin + Jetpack Compose, no XML layouts. Follow the style already in the file you touch (2-space indent, see `.editorconfig`).
+- Kotlin + Jetpack Compose for screens. The home-screen widget uses an XML layout. Follow the style already in the file you touch (2-space indent, see `.editorconfig`).
 - UI pieces with an iOS look live in `ui/Ios.kt` and `ui/Kit.kt`; reuse them instead of Material defaults.
 - App data is one JSON file managed by `data/Store.kt`; change it only through `Store`.
 - Playback runs in `media/PlaybackService` (Media3). The UI talks to it through `Playback` (a `MediaController`).

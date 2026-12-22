@@ -18,8 +18,8 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
-      - name: Unit tests and debug build
-        run: ./gradlew testDebugUnitTest assembleDebug
+      - name: Unit tests, lint and debug build
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: shit-mp3-debug
